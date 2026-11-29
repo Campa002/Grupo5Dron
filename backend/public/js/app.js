@@ -231,7 +231,8 @@ const App = (() => {
 
         // Una ruta que no existe (por ejemplo, la vieja #/acerca o #/aula), o una de prueba sin el modo técnico,
         // va al inicio sin error
-        const permitida = RUTAS_VALIDAS.includes(ruta) && (modoTecnico() || !RUTAS_TECNICAS.includes(ruta));
+        const permitida = RUTAS_VALIDAS.includes(ruta) && (modoTecnico() || !RUTAS_TECNICAS.includes(ruta))
+            && (Plataforma.SEGUIMIENTO || !['objetos', 'seguimiento'].includes(ruta));
         if (!permitida) history.replaceState(null, '', '#/inicio');
         const destino = permitida ? ruta : 'inicio';
 
@@ -1279,6 +1280,7 @@ const App = (() => {
     async function iniciar() {
         document.body.classList.toggle('modo-tecnico', modoTecnico());
         document.body.classList.toggle('es-web', !Plataforma.esApk);
+        document.body.classList.toggle('sin-seguimiento', !Plataforma.SEGUIMIENTO);
 
         // Enlazar eventos del menú lateral
         const btnMenu = document.getElementById('btn-menu');

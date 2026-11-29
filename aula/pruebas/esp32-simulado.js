@@ -1,16 +1,31 @@
 // ESP32 del aula simulado: los mismos endpoints que el sketch, para probar la web y la app sin la placa.
 // Uso: node aula/pruebas/esp32-simulado.js [puerto] [ms hasta que "llega" la señal al aprender]
 // Sirve la página del mismo archivo que usa el sketch (pagina_aula.h). Solo para pruebas.
+// La portada y /dron/ salen de los archivos que se suben al ESP32 (node scripts/armar-web-esp32.js).
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const MAX_SIGNALS = 20;
-const PAGINA = path.join(__dirname, '..', 'firmware-esp32', 'sketch_nov17a', 'pagina_aula.h');
+const SKETCH = path.join(__dirname, '..', 'firmware-esp32', 'sketch_nov17a');
+const PAGINA = path.join(SKETCH, 'pagina_aula.h');
+const TIPOS = { html: 'text/html; charset=utf-8', php: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', ico: 'image/x-icon', woff2: 'font/woff2' };
 
 function paginaAula() {
     return /R"PAGINA\(([\s\S]*)\)PAGINA"/.exec(fs.readFileSync(PAGINA, 'utf8'))[1];
+}
+
+// Igual que servirArchivo() del sketch: primero el .gz
+function archivo(url) {
+    const ruta = url.endsWith('/') ? url + 'index.html' : url;
+    const base = path.join(SKETCH, 'data', path.normalize(ruta).replace(/^(\.\.[\\/])+/, ''));
+    for (const [f, gz] of [[base + '.gz', true], [base, false]]) {
+        if (fs.existsSync(f) && fs.statSync(f).isFile()) {
+            return { datos: fs.readFileSync(f), tipo: TIPOS[ruta.split('.').pop()] || 'application/octet-stream', gz };
+        }
+    }
+    return null;
 }
 
 function crear({ msAprender = 1500, senales = [] } = {}) {
@@ -40,7 +55,6 @@ function crear({ msAprender = 1500, senales = [] } = {}) {
     }
 
     const rutas = {
-        'GET /': () => [200, paginaAula(), 'text/html; charset=utf-8'],
         'GET /aula/': () => [200, paginaAula(), 'text/html; charset=utf-8'],
         'GET /status': () => [200, 'IR UNIVERSAL OK', 'text/plain'],
         'GET /luces': () => [200, { estado: luces }],
@@ -86,7 +100,14 @@ function crear({ msAprender = 1500, senales = [] } = {}) {
         let cuerpo = '';
         req.on('data', d => { cuerpo += d; });
         req.on('end', () => {
-            const f = rutas[`${req.method} ${req.url.split('?')[0]}`];
+            const url = req.url.split('?')[0];
+            if (url === '/aula' || url === '/dron') { res.writeHead(302, { Location: url + '/' }); return res.end(); }
+            const a = req.method === 'GET' && !rutas[`GET ${url}`] && archivo(url);
+            if (a) {
+                res.writeHead(200, { 'Content-Type': a.tipo, Connection: 'close', ...(a.gz ? { 'Content-Encoding': 'gzip' } : {}) });
+                return res.end(a.datos);
+            }
+            const f = rutas[`${req.method} ${url}`] || (req.method === 'GET' && url === '/' && rutas['GET /aula/']);
             const [codigo, datos, tipo] = f ? f(Object.fromEntries(new URLSearchParams(cuerpo)))
                 : [404, { success: false, message: 'Esa dirección no existe.' }];
             res.writeHead(codigo, { 'Content-Type': tipo || 'application/json; charset=utf-8', Connection: 'close' });

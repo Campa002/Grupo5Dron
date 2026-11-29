@@ -33,6 +33,10 @@ const Dron = (() => {
 
     const FAILSAFE_POR_DEFECTO_MS = 3500;
     const TEXTO_EN_EL_PISO = 'Despegá para que el dron siga al objetivo. Ya en el aire, volvé a tocar Seguir.';
+    // El navegador solo da los sensores por HTTPS (la web del ESP32 es HTTP)
+    const TEXTO_SIN_INCLINACION = () => window.isSecureContext
+        ? 'No llegan datos de inclinación: este dispositivo no los da. Usá los botones.'
+        : 'En esta página el navegador no da los sensores: la inclinación anda en la app instalada.';
     const CLAVE_CONTROLES = 'grupo5dron_controles_video';
     // Cruces sobre el video: estado -> [ícono, texto]. El botón de la esquina pasa al siguiente.
     const CONTROLES_VIDEO = Object.freeze({
@@ -124,7 +128,7 @@ const Dron = (() => {
         _giroscopio.onFuente = _onFuenteInclinacion;
         _giroscopio.onCambioOrientacion = _onCambioOrientacionInclinacion;
 
-        if (typeof DronSeguimiento !== 'undefined') {
+        if (Plataforma.SEGUIMIENTO && typeof DronSeguimiento !== 'undefined') {
             _seguimiento = new DronSeguimiento({
                 videoEl: _q('#canvas-video'),
                 canvasDebug: _q('#canvas-seguimiento'),
@@ -534,7 +538,7 @@ const Dron = (() => {
         } else {
             let msg = 'No se pudo activar el control por inclinación.';
             if (resultado.motivo === 'permiso_denegado') msg = 'Permiso de los sensores denegado. Habilitalo en los ajustes.';
-            if (resultado.motivo === 'no_disponible') msg = 'Este celular no tiene sensores de inclinación.';
+            if (resultado.motivo === 'no_disponible') msg = TEXTO_SIN_INCLINACION();
             App.mostrarToast(msg, 'advertencia');
         }
         _actualizarBotonGiro();
@@ -558,7 +562,7 @@ const Dron = (() => {
             App.mostrarToast('En este celular la inclinación no mide el giro: para girar, usá los botones.', 'advertencia', 8000);
         } else if (fuente === 'ninguno') {
             _apagarGiro(); // sus ejes vuelven a cero
-            App.mostrarToast('No llegan datos de inclinación: este dispositivo no los da. Usá los botones.', 'advertencia', 7000);
+            App.mostrarToast(TEXTO_SIN_INCLINACION(), 'advertencia', 7000);
         }
     }
 
@@ -1188,7 +1192,7 @@ const Dron = (() => {
                         <button id="btn-despegar" class="btn btn-primary" disabled>${App.icono('despegar')} Despegar</button>
                         <button id="btn-toggle-giro" class="btn btn-outline-secondary">Inclinación: apagada</button>
                         <button id="btn-aterrizar" class="btn btn-outline-secondary" disabled>${App.icono('aterrizar')} Aterrizar</button>
-                        <div class="cab-seguir">
+                        <div class="cab-seguir con-seguimiento">
                             <button id="btn-toggle-seguimiento" class="btn btn-outline-primary">Seguir persona</button>
                             <button id="btn-atajo-objeto" class="btn btn-outline-primary">Seguir objeto</button>
                         </div>
@@ -1213,7 +1217,7 @@ const Dron = (() => {
             <button id="btn-ir-config-dron" class="btn btn-outline-secondary mt-2 solo-tecnico">Config. Dron</button>
 
             <!-- Seguimiento estilo RAC (las tarjetas las arma dron-seguimiento-ui.js) -->
-            <section class="border-top pt-4 mt-3">
+            <section class="border-top pt-4 mt-3 con-seguimiento">
                 <p class="etiqueta">Seguimiento</p>
                 <p class="small text-body-secondary">Tocá Seguir persona (la cara o, si no se ve, el cuerpo) o Seguir objeto. Con el dron en el aire, lo sigue despacio.</p>
                 <div id="cab-seguimiento"></div>
@@ -1221,7 +1225,7 @@ const Dron = (() => {
             </section>
 
             <!-- Modo técnico: detalle del seguimiento, lo que ve el modelo, prueba en CPU y registro -->
-            <section class="solo-tecnico border-top pt-4 mt-3">
+            <section class="solo-tecnico con-seguimiento border-top pt-4 mt-3">
                 <p class="etiqueta">Modo técnico · Seguimiento</p>
                 <ul class="small text-body-secondary ps-3">
                     <li><b>Lo que ve el modelo:</b> la imagen que analiza el detector, con todo lo que encuentra y su puntaje (desde el 10 %).</li>

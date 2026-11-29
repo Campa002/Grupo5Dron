@@ -1,7 +1,7 @@
 name: Build APK Android (Capacitor)
 
 # Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula),
-# sketch-aula (sketch del ESP32 con arduino-cli) y firmware (el firmware anterior del aula, con PlatformIO).
+# sketch-aula (firmware del ESP32 con arduino-cli y los archivos de la web) y publicar (Releases, solo al mergear a main).
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
 
       - name: Sintaxis JavaScript (node --check)
         run: |
-          for f in backend/public/js/*.js backend/public/sw.js backend/public-aula/js/*.js scripts/*.js aula/pruebas/*.js; do
+          for f in backend/public/js/*.js backend/public/sw.js scripts/*.js aula/pruebas/*.js; do
             node --check "$f" || exit 1
           done
           echo "JS OK"
@@ -39,7 +39,12 @@ jobs:
       - name: Sintaxis PHP (php -l)
         run: |
           php -v
-          find backend scripts -name '*.php' -print0 | xargs -0 -n1 php -l
+          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Web del ESP32 (arma los archivos y prueba el simulador)
+        run: |
+          node scripts/armar-web-esp32.js
+          node --test aula/pruebas/esp32-simulado.test.js
 
       - name: Balance de llaves y referencias a archivos
         run: |
@@ -242,7 +247,7 @@ jobs:
 
   # Firmware nuevo del aula (Arduino IDE): compila el sketch con arduino-cli para un ESP32-WROOM-32 de 4 MB.
   sketch-aula:
-    name: Compilar sketch del ESP32 (arduino-cli)
+    name: Compilar firmware y archivos del ESP32
     runs-on: ubuntu-latest
     env:
       VERSION_ESP32: 3.3.12
@@ -260,33 +265,44 @@ jobs:
           arduino-cli core install "esp32:esp32@$VERSION_ESP32"
           arduino-cli lib install "IRremote@$VERSION_IRREMOTE"
 
-      - name: 3. Compilar
-        run: arduino-cli compile -b esp32:esp32:esp32 --warnings default aula/firmware-esp32/sketch_nov17a
+      - name: 3. Configurar Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          package-manager-cache: false
 
-  # Firmware del ESP32 del aula: compila con PlatformIO usando config.h.example como config.h
-  # (config.h real no está en el repo). También compila el banco de pruebas de hardware.
-  firmware:
-    name: Compilar firmware ESP32 (PlatformIO)
+      - name: 4. Compilar y armar la imagen con los archivos de la web
+        run: bash scripts/armar-esp32.sh
+
+      - name: 5. Publicar el firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: Grupo5Aula-esp32
+          path: dist/esp32
+          retention-days: 14
+
+  # Al mergear a main: los APK y el firmware quedan en Releases (es lo que abre el QR de la portada del ESP32).
+  publicar:
+    name: Publicar en Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ verificar, build-apk, build-apk-aula, sketch-aula ]
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posibles-implementaciones/aula-esp32/firmware
+    permissions:
+      contents: write
 
     steps:
-      - name: Checkout del código
-        uses: actions/checkout@v7
+      - name: 1. Bajar los artefactos de este run
+        uses: actions/download-artifact@v7
+        with:
+          path: artefactos
 
-      - name: Instalar PlatformIO
+      - name: 2. Crear el release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          pipx install platformio
-          pio --version
-
-      - name: Compilar el firmware
-        run: |
-          cp src/config.h.example src/config.h
-          pio run
-
-      - name: Compilar el banco de pruebas (tests/test_hardware.ino)
-        run: |
-          pio ci tests/test_hardware.ino --board esp32dev \
-            --project-option="lib_deps=crankyoldgit/IRremoteESP8266 @ ^2.8.6"
+          mkdir salida
+          cp artefactos/Grupo5Dron-app-debug/app-debug.apk salida/grupo5-dron.apk
+          cp artefactos/Grupo5Aula-app-debug/app-debug.apk salida/grupo5-aula.apk
+          cp artefactos/Grupo5Aula-esp32/esp32-completo.bin salida/
+          gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y firmware del ESP32."

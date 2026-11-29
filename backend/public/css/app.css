@@ -94,6 +94,9 @@
 body:not(.modo-tecnico) .solo-tecnico { display: none !important; }
 /* Versión web (navegador) o app instalada: la clase es-web la pone app.js según Plataforma */
 body:not(.es-web) .solo-web, body.es-web .solo-apk { display: none !important; }
+/* Web del ESP32: sin seguimiento (los modelos no entran) */
+body.sin-seguimiento .con-seguimiento { display: none !important; }
+body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 
 /* ---------- Menú lateral (lo abre y lo cierra app.js con la clase "abierto") ---------- */
 .menu-lateral .offcanvas { visibility: hidden; transform: translateX(-100%); transition: transform 0.2s ease; }

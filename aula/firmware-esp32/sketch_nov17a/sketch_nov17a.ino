@@ -15,6 +15,7 @@
 #include <string.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <LittleFS.h>
 #include "pagina_aula.h"
 
 // ---------- Pines del circuito soldado ----------
@@ -60,6 +61,39 @@ public:
 };
 
 ServidorAula server(80);
+
+// ==========================================
+// ARCHIVOS (LittleFS): la portada y la web del dron
+// ==========================================
+
+// Los archivos se suben comprimidos (.gz): streamFile avisa al navegador que tiene que descomprimirlos
+const char* tipoDeArchivo(const String &ruta) {
+  if (ruta.endsWith(".html") || ruta.endsWith(".php")) return "text/html; charset=utf-8";
+  if (ruta.endsWith(".css")) return "text/css";
+  if (ruta.endsWith(".js")) return "application/javascript";
+  if (ruta.endsWith(".json")) return "application/json";
+  if (ruta.endsWith(".png")) return "image/png";
+  if (ruta.endsWith(".jpg")) return "image/jpeg";
+  if (ruta.endsWith(".ico")) return "image/x-icon";
+  if (ruta.endsWith(".woff2")) return "font/woff2";
+  return "application/octet-stream";
+}
+
+bool servirArchivo(String ruta) {
+  if (ruta.endsWith("/")) ruta += "index.html";
+
+  String archivo = LittleFS.exists(ruta + ".gz") ? ruta + ".gz" : ruta;
+  if (!LittleFS.exists(archivo)) return false;
+
+  File f = LittleFS.open(archivo, "r");
+  if (!f || f.isDirectory()) return false;
+
+  // Las librerías no cambian: quedan guardadas en el navegador y no se vuelven a pedir
+  server.sendHeader("Cache-Control", ruta.indexOf("/libs/") != -1 ? "max-age=604800" : "no-cache");
+  server.streamFile(f, tipoDeArchivo(ruta));
+  f.close();
+  return true;
+}
 
 // ==========================================
 // ESTRUCTURAS
@@ -694,10 +728,23 @@ void setupWebServer() {
   auto paginaAula = []() {
     server.send_P(200, "text/html; charset=utf-8", PAGINA_AULA);
   };
-  server.on("/", HTTP_GET, paginaAula);
   server.on("/aula/", HTTP_GET, paginaAula);
 
+  // La portada; si todavía no se subieron los archivos, la web del aula
+  server.on("/", HTTP_GET, [paginaAula]() {
+    if (!servirArchivo("/")) paginaAula();
+  });
+
+  // Sin la barra del final no andarían las rutas relativas de cada web
+  for (const char* web : {"/aula", "/dron"}) {
+    server.on(web, HTTP_GET, [web]() {
+      server.sendHeader("Location", String(web) + "/");
+      server.send(302, "text/plain", "");
+    });
+  }
+
   server.onNotFound([]() {
+    if (server.method() == HTTP_GET && servirArchivo(server.uri())) return;
     server.send(404, "application/json", "{\"success\":false,\"message\":\"Esa dirección no existe.\"}");
   });
 
@@ -975,7 +1022,15 @@ void setup() {
   Serial.begin(115200);
 
   // Inicializar memoria permanente
-  memoria.begin("IRUniversal", false);
+  // "senales" es la partición propia de 64 KB (partitions.csv). Sin ella, la común de 20 KB.
+  if (!memoria.begin("IRUniversal", false, "senales")) {
+    Serial.println("AVISO: sin la particion 'senales', queda menos lugar para guardar.");
+    memoria.begin("IRUniversal", false);
+  }
+
+  if (!LittleFS.begin()) {
+    Serial.println("AVISO: no estan los archivos de la web (LittleFS). Ver el README del firmware.");
+  }
 
   // Inicializar receptor y emisor IR
   IrReceiver.begin(

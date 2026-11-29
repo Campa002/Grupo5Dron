@@ -1,9 +1,9 @@
 /**
- * Arma la carpeta www/ que empaqueta Capacitor — Grupo 5: Control de Sistemas y Dron
+ * Arma la web estática del dron a partir de backend/public — Grupo 5: Control de Sistemas y Dron
  *
  * Uso:
- *   node scripts/build-apk.js        app del DRON: backend/public      -> capacitor/www/
- *   node scripts/build-apk.js aula   app del AULA: backend/public-aula -> capacitor-aula/www/
+ *   node scripts/build-apk.js         para el APK -> capacitor/www/
+ *   node scripts/build-apk.js esp32   para el ESP32 -> dist/esp32-dron/ (sin los modelos de detección: no entran)
  *
  * En el APK no hay PHP: Capacitor solo sirve archivos. Por eso:
  *  - index.php se convierte en index.html sin sus bloques PHP;
@@ -16,11 +16,11 @@ const path = require('path');
 const baseDir = path.resolve(__dirname, '..');
 const APPS = {
     dron: { origen: path.join('backend', 'public'), destino: path.join('capacitor', 'www') },
-    aula: { origen: path.join('backend', 'public-aula'), destino: path.join('capacitor-aula', 'www') },
+    esp32: { origen: path.join('backend', 'public'), destino: path.join('dist', 'esp32-dron') },
 };
 const nombreApp = process.argv[2] || 'dron';
 if (!APPS[nombreApp]) {
-    console.error(`ERROR: app desconocida "${nombreApp}" (usá "dron" o "aula").`);
+    console.error(`ERROR: app desconocida "${nombreApp}" (usá "dron" o "esp32").`);
     process.exit(1);
 }
 const pubDir = path.join(baseDir, APPS[nombreApp].origen);
@@ -47,7 +47,7 @@ function copiarDirectorioRecursivo(origen, destino) {
     }
 }
 
-console.log(`Generando ${APPS[nombreApp].destino} (app del ${nombreApp}) para Capacitor...`);
+console.log(`Generando ${APPS[nombreApp].destino} (${nombreApp})...`);
 if (fs.existsSync(wwwDir)) {
     fs.rmSync(wwwDir, { recursive: true, force: true });
 }
@@ -79,6 +79,20 @@ for (const nombre of paginas) {
         console.log(`  pages/${nombre}: se quitaron bloques PHP (en el APK no hay PHP)`);
         fs.writeFileSync(ruta, limpio, 'utf8');
     }
+}
+
+// ESP32: sin modelos ni TensorFlow (no entran en 4 MB) y con el seguimiento apagado
+if (nombreApp === 'esp32') {
+    for (const lib of ['tfjs', 'coco-ssd', 'mobilenet', 'blazeface']) fs.rmSync(path.join(wwwDir, 'libs', lib), { recursive: true });
+    fs.rmSync(path.join(wwwDir, 'sw.js'));
+    const cambiar = (archivo, buscar, poner) => {
+        const ruta = path.join(wwwDir, archivo);
+        const texto = fs.readFileSync(ruta, 'utf8');
+        if (!buscar.test(texto)) throw new Error(`${archivo}: no está ${buscar}`);
+        fs.writeFileSync(ruta, texto.replace(buscar, poner));
+    };
+    cambiar('index.html', /\s*<script src="libs\/tfjs\/tf\.min\.js"><\/script>\s*<script src="libs\/coco-ssd\/coco-ssd\.min\.js"><\/script>/, '');
+    cambiar(path.join('js', 'plataforma.js'), /SEGUIMIENTO: true/, 'SEGUIMIENTO: false');
 }
 
 // Control final: no puede quedar código PHP en lo que sirve Capacitor

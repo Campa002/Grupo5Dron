@@ -14,8 +14,9 @@ const char PAGINA_AULA[] PROGMEM = R"PAGINA(<!doctype html>
 :root{color-scheme:dark;--fondo:#0b1220;--tarjeta:#111b2e;--borde:#24344f;--texto:#e2e8f0;--suave:#a3afc2;--azul:#2563eb;--celeste:#93c5fd;--verde:#4ade80;--ambar:#fbbf24;--rojo:#f87171}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+header a{color:inherit;display:inline-block;padding:.5rem 0}
 body{margin:0;background:var(--fondo);color:var(--texto);font:1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{padding:.75rem 1rem;border-bottom:1px solid var(--borde);font-weight:600;text-transform:uppercase}
+header{padding:.25rem 1rem;border-bottom:1px solid var(--borde);font-weight:600;text-transform:uppercase}
 main{max-width:70rem;margin:0 auto;padding:1rem 1rem 5rem}
 h1,h2,h3,p{margin:0}
 h2{font-size:1.125rem;text-transform:uppercase}
@@ -58,7 +59,7 @@ input[type=text]{width:100%;min-height:2.75rem;padding:.375rem .75rem;border:1px
 </style>
 </head>
 <body>
-<header>Grupo 5 &middot; Aula</header>
+<header><a href="/">Grupo 5</a> &middot; Aula</header>
 <main>
 <section class="arriba">
   <div class="tarjeta">
