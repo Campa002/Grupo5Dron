@@ -63,39 +63,6 @@ public:
 ServidorAula server(80);
 
 // ==========================================
-// ARCHIVOS (LittleFS): la portada y la web del dron
-// ==========================================
-
-// Los archivos se suben comprimidos (.gz): streamFile avisa al navegador que tiene que descomprimirlos
-const char* tipoDeArchivo(const String &ruta) {
-  if (ruta.endsWith(".html") || ruta.endsWith(".php")) return "text/html; charset=utf-8";
-  if (ruta.endsWith(".css")) return "text/css";
-  if (ruta.endsWith(".js")) return "application/javascript";
-  if (ruta.endsWith(".json")) return "application/json";
-  if (ruta.endsWith(".png")) return "image/png";
-  if (ruta.endsWith(".jpg")) return "image/jpeg";
-  if (ruta.endsWith(".ico")) return "image/x-icon";
-  if (ruta.endsWith(".woff2")) return "font/woff2";
-  return "application/octet-stream";
-}
-
-bool servirArchivo(String ruta) {
-  if (ruta.endsWith("/")) ruta += "index.html";
-
-  String archivo = LittleFS.exists(ruta + ".gz") ? ruta + ".gz" : ruta;
-  if (!LittleFS.exists(archivo)) return false;
-
-  File f = LittleFS.open(archivo, "r");
-  if (!f || f.isDirectory()) return false;
-
-  // Las librerías no cambian: quedan guardadas en el navegador y no se vuelven a pedir
-  server.sendHeader("Cache-Control", ruta.indexOf("/libs/") != -1 ? "max-age=604800" : "no-cache");
-  server.streamFile(f, tipoDeArchivo(ruta));
-  f.close();
-  return true;
-}
-
-// ==========================================
 // ESTRUCTURAS
 // ==========================================
 
@@ -708,6 +675,39 @@ void processCommand(String command) {
   Serial.println("T ID = Transmitir por ID");
   Serial.println("L = Listar señales");
   Serial.println("C = Cancelar aprendizaje");
+}
+
+// ==========================================
+// ARCHIVOS (LittleFS): la portada y la web del dron
+// ==========================================
+
+// Los archivos se suben comprimidos (.gz): streamFile avisa al navegador que tiene que descomprimirlos
+const char* tipoDeArchivo(const String &ruta) {
+  if (ruta.endsWith(".html") || ruta.endsWith(".php")) return "text/html; charset=utf-8";
+  if (ruta.endsWith(".css")) return "text/css";
+  if (ruta.endsWith(".js")) return "application/javascript";
+  if (ruta.endsWith(".json")) return "application/json";
+  if (ruta.endsWith(".png")) return "image/png";
+  if (ruta.endsWith(".jpg")) return "image/jpeg";
+  if (ruta.endsWith(".ico")) return "image/x-icon";
+  if (ruta.endsWith(".woff2")) return "font/woff2";
+  return "application/octet-stream";
+}
+
+bool servirArchivo(String ruta) {
+  if (ruta.endsWith("/")) ruta += "index.html";
+
+  String archivo = LittleFS.exists(ruta + ".gz") ? ruta + ".gz" : ruta;
+  if (!LittleFS.exists(archivo)) return false;
+
+  File f = LittleFS.open(archivo, "r");
+  if (!f || f.isDirectory()) return false;
+
+  // Las librerías no cambian: quedan guardadas en el navegador y no se vuelven a pedir
+  server.sendHeader("Cache-Control", ruta.indexOf("/libs/") != -1 ? "max-age=604800" : "no-cache");
+  server.streamFile(f, tipoDeArchivo(ruta));
+  f.close();
+  return true;
 }
 
 // ==========================================
