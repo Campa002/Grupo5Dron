@@ -49,3 +49,12 @@ backend/public/api
 # Paquete para el servidor (lo genera scripts/armar-paquete-servidor.py) y APK bajados del CI
 dist/
 apk/
+
+# App del aula (Android Studio) y firmware (Arduino)
+aula/app-android/**/build/
+aula/app-android/.gradle/
+aula/app-android/.kotlin/
+aula/app-android/.idea/
+aula/app-android/local.properties
+aula/firmware-esp32/**/build/
+aula/firmware-esp32/**/data/

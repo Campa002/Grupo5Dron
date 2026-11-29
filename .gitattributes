@@ -14,3 +14,6 @@ backend/public-aula/libs/** binary
 *.keystore binary
 *.jks binary
 *.sh text eol=lf
+*.webp binary
+*.jar binary
+gradlew text eol=lf
