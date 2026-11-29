@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "IR Universal"
+rootProject.name = "Grupo 5 Aula"
 include(":app")

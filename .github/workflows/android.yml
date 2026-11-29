@@ -1,7 +1,7 @@
 name: Build APK Android (Capacitor)
 
-# Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula)
-# y firmware (compila el firmware del ESP32 del aula con PlatformIO).
+# Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula),
+# sketch-aula (sketch del ESP32 con arduino-cli) y firmware (el firmware anterior del aula, con PlatformIO).
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
 
       - name: Sintaxis JavaScript (node --check)
         run: |
-          for f in backend/public/js/*.js backend/public/sw.js backend/public-aula/js/*.js scripts/*.js; do
+          for f in backend/public/js/*.js backend/public/sw.js backend/public-aula/js/*.js scripts/*.js aula/pruebas/*.js; do
             node --check "$f" || exit 1
           done
           echo "JS OK"
@@ -198,66 +198,69 @@ jobs:
             echo "AVISO: APK no encontrado en $APK_PATH"
           fi
 
-  # APK de la app del AULA: otra app (appId ar.edu.eest1vl.grupo5aula, "Grupo 5 Aula"), sin el plugin del dron.
+  # APK de la app del AULA: proyecto nativo (Kotlin + Compose) en aula/app-android, sin Capacitor.
+  # AGP 9.5.1 y Gradle 9.6.0 corren con JDK 25 (gradle-daemon-jvm.properties); compileSdk 37 lo baja Gradle.
   # Usa la misma clave de firma fija que el APK del dron.
   build-apk-aula:
     name: Compilar APK Debug del aula
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aula/app-android
 
     steps:
       - name: 1. Checkout del código
         uses: actions/checkout@v7
 
-      - name: 2. Configurar Node.js 20
-        uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          package-manager-cache: false
-
-      - name: 3. Configurar Java JDK 17
+      - name: 2. Configurar Java JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '25'
 
-      - name: 4. Preparar www/ estático del aula
-        run: node scripts/build-apk.js aula
-
-      - name: 5. Instalar dependencias Capacitor
-        working-directory: capacitor-aula
-        run: npm install
-
-      - name: 6. Inicializar plataforma Android (npx cap add android)
-        working-directory: capacitor-aula
-        run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-
-      - name: 7. Sincronizar proyecto Capacitor
-        working-directory: capacitor-aula
-        run: npx cap sync android
-
-      - name: 7b. Instalar la clave de firma fija (si existe el secreto)
+      - name: 3. Instalar la clave de firma fija (si existe el secreto)
+        working-directory: .
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: bash scripts/ci_firma_debug.sh instalar
 
-      - name: 8. Compilar APK Debug con Gradle
-        working-directory: capacitor-aula/android
+      - name: 4. Pruebas y APK Debug con Gradle
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
-      - name: 8b. Verificar con qué clave quedó firmado el APK
-        run: bash scripts/ci_firma_debug.sh verificar capacitor-aula/android/app/build/outputs/apk/debug/app-debug.apk
+      - name: 5. Verificar con qué clave quedó firmado el APK
+        working-directory: .
+        run: bash scripts/ci_firma_debug.sh verificar aula/app-android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: 9. Publicar artefacto APK Debug del aula
+      - name: 6. Publicar artefacto APK Debug del aula
         uses: actions/upload-artifact@v7
         with:
           name: Grupo5Aula-app-debug
-          path: capacitor-aula/android/app/build/outputs/apk/debug/app-debug.apk
+          path: aula/app-android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+  # Firmware nuevo del aula (Arduino IDE): compila el sketch con arduino-cli para un ESP32-WROOM-32 de 4 MB.
+  sketch-aula:
+    name: Compilar sketch del ESP32 (arduino-cli)
+    runs-on: ubuntu-latest
+    env:
+      VERSION_ESP32: 3.3.12
+      VERSION_IRREMOTE: 4.7.1
+
+    steps:
+      - name: 1. Checkout del código
+        uses: actions/checkout@v7
+
+      - name: 2. Instalar arduino-cli, el núcleo ESP32 e IRremote
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/.local/bin" sh
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@$VERSION_ESP32"
+          arduino-cli lib install "IRremote@$VERSION_IRREMOTE"
+
+      - name: 3. Compilar
+        run: arduino-cli compile -b esp32:esp32:esp32 --warnings default aula/firmware-esp32/sketch_nov17a
 
   # Firmware del ESP32 del aula: compila con PlatformIO usando config.h.example como config.h
   # (config.h real no está en el repo). También compila el banco de pruebas de hardware.
