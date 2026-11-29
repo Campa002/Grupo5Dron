@@ -1,5 +1,7 @@
 # Estado del proyecto al 17/11/2026
 
+> Es una foto de esa fecha. El 29/11 el aula dejó el servidor, el login y la base: ahora todo lo sirve el ESP32 (ver el [README](../README.md) y `CLAUDE.md`).
+
 Revisión de todo el repo (código, CI, firmware, carcasa y documentación) contra lo que tiene que hacer el proyecto completo. Hecha sobre la rama `mejoras-entrega`, que sale de `prueba-en-clase` con `interfaz-bootstrap` adentro.
 
 ## Cómo leer la tabla

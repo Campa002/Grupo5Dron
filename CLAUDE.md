@@ -27,9 +27,7 @@ App móvil con una pantalla principal que permite elegir entre "Control del Aula
 
 ## Alcance actual: dron, y el aula separada (Etapa A)
 
-- Hay DOS apps (Etapa A, 11/11): la del dron (`backend/public/`, APK `capacitor/`) y la del aula (`backend/public-aula/`, APK `capacitor-aula/`). Comparten la API PHP (`backend/api/`) y la base MySQL.
-- El código del aula lo había dejado un compañero (rama `aula-completo` y tag `respaldo-pre-limpieza`; `main` ya lo contiene). En la Etapa A Luciano pidió separarlo y alinear el firmware al circuito soldado.
-- Lógica del aula: `backend/public-aula/js/aula.js`, `admin.js`, `pages/aula.php`, `admin.php`, `backend/api/comandos.php`, `dispositivos.php`, `botones.php`, `esp32.php` y `posibles-implementaciones/aula-esp32/`. No la cambies sin que Luciano lo pida.
+- Hay DOS apps: la del dron (`backend/public/`, APK `capacitor/`) y la del aula (`aula/`: app Kotlin, sketch del ESP32 y su web). No comparten nada. El aula con servidor es historia: ver "Estado al 29/11/2026".
 - La tabla `perfiles_dron` y `backend/api/dron-perfiles.php` quedan en el backend, sin uso (decisión de Luciano del 11/11: no tocarlos).
 
 ## Arquitectura
@@ -37,8 +35,8 @@ App móvil con una pantalla principal que permite elegir entre "Control del Aula
 ```
 App del DRON (APK "Grupo 5 — Dron", frontend local en https://localhost, sin login ni API)
  └─ WiFi del Tello (sin internet) ──UDP──> DJI Ryze Tello 192.168.10.1
-App del AULA (APK "Grupo 5 Aula", appId ar.edu.eest1vl.grupo5aula, con login)
- └─ con internet ──HTTPS + JWT──> Hosting PHP 8 + MySQL ──(polling)── ESP32 del aula (luces por relé; proyector y aire por IR)
+App del AULA (APK "Grupo 5 Aula", com.iruniversal.app, sin login) o navegador
+ └─ WiFi IR-UNIVERSAL (lo crea el ESP32, sin internet) ──HTTP──> ESP32 192.168.4.1 (luces por relé; equipos por IR; portada, /aula/ y /dron/)
 ```
 
 - Frontends: PWA en HTML/CSS/JS vanilla, router por hash.
@@ -201,7 +199,9 @@ Gran parte del código lo generó otro agente con poca revisión. No asumas que 
 
 ## Estado al 29/11/2026 (rama `correcciones-finales`, sale de `main`)
 
-- **Aula nueva, "IR Universal"** (reemplaza a la del servidor): `aula/app-android/` (Kotlin + Compose, "Grupo 5 Aula", `com.iruniversal.app`) y `aula/firmware-esp32/sketch_nov17a/` (Arduino). El ESP32 crea la red IR-UNIVERSAL y sirve la web (`pagina_aula.h`) en `http://192.168.4.1`; sin servidor, base ni login. Endpoints, pines y límites: `aula/firmware-esp32/README.md`. Lo viejo (`backend/public-aula`, `capacitor-aula`, PlatformIO, API) sigue en su lugar hasta que Luciano dé el ok para moverlo.
+- **Aula nueva, "IR Universal"** (reemplaza a la del servidor): `aula/app-android/` (Kotlin + Compose, "Grupo 5 Aula", `com.iruniversal.app`) y `aula/firmware-esp32/sketch_nov17a/` (Arduino). El ESP32 crea la red IR-UNIVERSAL; sin servidor, base ni login. Endpoints: `docs/api.md`.
+- **Todo alojado en el ESP32** (pedido del profe): `/` portada (`aula/portada`), `/aula/` (adentro del programa, `pagina_aula.h`) y `/dron/` (LittleFS, sin modelos: `build-apk.js esp32` pone `Plataforma.SEGUIMIENTO` en false). `partitions.csv` (al lado del sketch): programa 1,5 MB, `senales` 64 KB, archivos 2,4 MB. `scripts/armar-web-esp32.js` genera `data/` (ignorada) y `scripts/armar-esp32.sh` arma todo. Los APK van por Releases (job `publicar`, solo en push a main) con QR en la portada.
+- **Lo viejo del aula** está en `posibles-implementaciones/aula-version-servidor/` (ok de Luciano del 29/11). En `backend/` quedan la app del dron y `api/dron-perfiles.php` con `includes/`, `config/` y un `sql/schema.sql` recortado. Todo lo que este archivo dice más abajo de `public-aula`, `capacitor-aula`, PlatformIO, Docker, `SERVIDOR_AULA` y la API es de esa versión.
 - **Cabina:** las cruces van sobre el video (`.cab-video` es un contenedor: `--lado` sale de `cqw`/`cqh`, entre 44 y 72 px). Botón del ojo con tres estados (`grupo5dron_controles_video`: visibles, tenues, ocultos; al ocultar se sueltan). Pantalla completa = clase `cab-completa` en el body (EMERGENCIA y Aterrizar quedan encima) + Fullscreen API en la web o `DronNativo.pantallaCompleta` en el APK; "atrás" sale (entrada en el historial). Celular parado: video cuadrado; acostado: botones al costado.
 - **Sketch:** `RAW_BUFFER_LENGTH 750`, `RECORD_GAP_MICROS 36000` y `USE_16_BIT_TIMING_BUFFER` van antes de IRremote.hpp. Volver a aprender reemplaza; el aprendizaje descarta lo captado antes y corta a los 60 s; `ServidorAula` suelta conexiones sin pedido. El formato de las señales guardadas no cambió.
 - **App:** los pedidos se abren sobre el WiFi aunque haya datos móviles (`Esp32.escucharWifi`); HTTP permitido solo hacia 192.168.4.1; sin `material-icons` (vectores propios de Material).
@@ -357,8 +357,8 @@ Del 13/11:
 1. **Prueba en clase** con `docs/guia-pruebas-en-clase.md` (APK del PR #5: `Grupo5Dron-app-debug` y `Grupo5Aula-app-debug`). Traer los resultados, los informes y diagnósticos copiados.
 2. **Probar la cabina simple (26/11)** en el A06 (parado y acostado, 360 px, que EMERGENCIA no tape nada) y el seguimiento en vuelo con el Tello: ganancias, si confirma rápido y si las condiciones lo cortan seguido.
 3. **Corregir lo que salga de la prueba.** En especial: conexión y video del Tello, detección en el A06 (diagnóstico), seguimiento en vuelo (ganancias), códigos del aire real, si el relé es activo en alto o en bajo (`RELE_ACTIVO_EN_BAJO`), si el ESP32 aguanta con el cargador.
-4. **PR de la rama `correcciones-finales`**: que Luciano lo pruebe. Falta su ok para mover lo viejo del aula a `posibles-implementaciones/aula-version-servidor/` y para lo que se aloja en el ESP32 (LittleFS, particiones); después, la Parte 5 de documentación (README, manuales, API, despliegue, informe).
-5. **Hosting** (`docs/despliegue-hosting.md`): completar `SERVIDOR_AULA` en `js/config-aula.js`, recompilar y probar el APK del aula contra HTTPS.
+4. **PR 8 (`correcciones-finales`)**: que Luciano lo pruebe con el celular, el dron y el ESP32. Al mergearlo se crea el primer Release (hasta ahí el QR de la portada da 404).
+5. **Contraseña del WiFi del ESP32:** cambiarla al instalarlo (la del repo es pública).
 6. **Firma fija de los APK:** que Luciano cargue el secreto `DEBUG_KEYSTORE_BASE64`.
 7. **Imprimir la carcasa** (confirmar medidas con calibre antes) y armarla con el profe.
 8. **Informe:** aplicar `docs/correcciones-informe.md` (Luciano habla con el profe lo de las dos apps).

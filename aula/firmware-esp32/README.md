@@ -1,6 +1,6 @@
 # Firmware del aula (ESP32)
 
-`sketch_nov17a/` es el sketch de Arduino IDE. El ESP32 crea la red WiFi **IR-UNIVERSAL**, controla las luces por relé y los equipos por infrarrojo, y sirve la web del aula en `http://192.168.4.1`. No usa internet, servidor, base de datos ni login. Las señales quedan en su memoria.
+`sketch_nov17a/` es el sketch de Arduino IDE. El ESP32 crea la red WiFi **IR-UNIVERSAL**, controla las luces por relé y los equipos por infrarrojo, y sirve en `http://192.168.4.1` la portada, la web del aula (`/aula/`) y la del dron (`/dron/`). No usa internet, servidor, base de datos ni login. Las señales quedan en su memoria.
 
 ## Circuito (el soldado)
 
@@ -16,8 +16,9 @@ El relé arranca apagado. Si las luces andan al revés, cambiá `RELE_PRENDIDO` 
 
 1. Instalá el núcleo **esp32 de Espressif** (probado con 3.3.12) y la librería **IRremote** (probada con 4.7.1).
 2. Abrí `sketch_nov17a/sketch_nov17a.ino`. `pagina_aula.h` es la web: se sube con el sketch.
-3. Placa: **ESP32 Dev Module**, 4 MB de flash, partición por defecto.
-4. Subí y abrí el monitor serie a 115200: tiene que decir la red y la IP.
+3. Placa: **ESP32 Dev Module**, 4 MB de flash. La tabla de particiones es `partitions.csv`, que el IDE toma sola.
+4. Subí los archivos de la web (LittleFS): ver [Cómo cargar el proyecto en el ESP32](../../docs/despliegue-hosting.md).
+5. Subí el sketch y abrí el monitor serie a 115200: tiene que decir la red y la IP.
 
 ## Red y contraseña
 
@@ -31,7 +32,9 @@ Los POST mandan los datos como formulario. Las respuestas son JSON (menos `/stat
 
 | Pedido | Datos | Qué hace |
 |---|---|---|
-| `GET /` y `GET /aula/` | | La web del aula |
+| `GET /` | | La portada (o la web del aula, si no están los archivos) |
+| `GET /aula/` | | La web del aula |
+| `GET /dron/` | | La web del dron |
 | `GET /status` | | `IR UNIVERSAL OK` |
 | `GET /luces` | | `{"estado":"on"}` u `off` |
 | `POST /luces` | `estado=on` u `off` | Enciende o apaga las luces |
@@ -45,7 +48,7 @@ Los POST mandan los datos como formulario. Las respuestas son JSON (menos `/stat
 
 Límites: 20 señales, nombre de hasta 31 bytes (una letra con acento ocupa dos), 748 pulsos por señal y 4 celulares conectados. Aprender corta solo a los 60 s.
 
-La memoria de señales de la partición por defecto (20 KB) alcanza para unas 20 señales cortas o unas 8 largas de aire; si se llena, lo avisa y no guarda.
+Las señales van en su partición de 64 KB (`senales`), donde entran las 20 aunque sean largas. Si se llena, lo avisa y no guarda. Subir el programa o los archivos no las borra; grabar `esp32-completo.bin`, sí.
 
 ## Probar sin la placa
 
