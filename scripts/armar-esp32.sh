@@ -17,7 +17,7 @@ rm -rf "$SALIDA"; mkdir -p "$SALIDA"
 arduino-cli compile -b esp32:esp32:esp32 --warnings default --output-dir "$SALIDA" "$SKETCH"
 
 DATOS=$(arduino-cli config get directories.data)
-herramienta() { find "$DATOS/packages/esp32/tools/$1" -type f \( -name "$1" -o -name "$1.exe" \) | head -1; }
+herramienta() { find "$DATOS/packages/esp32/tools" -type f \( -name "$1" -o -name "$1.exe" \) | head -1; }
 
 # Dónde va y cuánto mide LittleFS lo dice la tabla de particiones del sketch
 read -r INICIO TAMANO < <(awk -F, '$1=="spiffs" { gsub(/[ \r]/, ""); print $4, $5 }' "$SKETCH/partitions.csv")
