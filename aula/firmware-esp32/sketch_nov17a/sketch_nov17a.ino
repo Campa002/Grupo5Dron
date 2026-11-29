@@ -1,31 +1,65 @@
 
+// ==========================================
+// CONTROL REMOTO IR UNIVERSAL - ESP32
+// Grupo 5: luces (relé) y equipos por infrarrojo. Placa: ESP32-WROOM-32 (30 pines, 4 MB).
+// ==========================================
+
+// Estas tres líneas van ANTES de IRremote.hpp. Los controles de aire mandan entre 200 y 600 pulsos,
+// a veces en varias partes separadas por hasta 35 ms: hay que capturarlos enteros y sin recortar los espacios.
+#define RAW_BUFFER_LENGTH 750
+#define RECORD_GAP_MICROS 36000
+#define USE_16_BIT_TIMING_BUFFER
+
 #include <IRremote.hpp>
 #include <Preferences.h>
 #include <string.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include "pagina_aula.h"
 
-// ==========================================
-// CONTROL REMOTO IR UNIVERSAL - ESP32
-// ==========================================
+// ---------- Pines del circuito soldado ----------
+#define IR_RECEIVE_PIN 15   // receptor KY-022
+#define IR_SEND_PIN 18      // emisor: base del BC337 (2 LED IR)
+#define RELE_PIN 26         // relé de las luces
+// Nivel que PRENDE el relé. La mayoría de los módulos se activan en bajo; si las luces andan al revés, poner HIGH.
+#define RELE_PRENDIDO LOW
+#define RELE_APAGADO (RELE_PRENDIDO == LOW ? HIGH : LOW)
 
-#define IR_RECEIVE_PIN 4
-#define IR_SEND_PIN 19
+// ---------- Red WiFi que crea el ESP32 ----------
+// Para cambiarla: editar estas dos líneas y volver a subir el sketch. La contraseña tiene que tener 8 letras o más.
+// La app busca esta red por el nombre solo en los textos: si lo cambiás, cambialo también ahí (RED_AULA en Esp32Api.kt).
+const char* ssid = "IR-UNIVERSAL";
+const char* password = "IRUniversal26";
+#define MAX_CELULARES 4     // conexiones WiFi a la vez
 
 #define MAX_SIGNALS 20
-#define MAX_RAW_LENGTH 400
+#define MAX_RAW_LENGTH 750
+#define MIN_RAW_LENGTH 12   // menos que esto es ruido (por ejemplo, de los tubos de luz): se ignora
 #define IR_FREQUENCY 38
+#define LEARNING_TIMEOUT_MS 60000UL
 
 Preferences memoria;
 
 // ==========================================
-// CONEXION WIFI
+// SERVIDOR
 // ==========================================
 
-const char* ssid = "IR-UNIVERSAL";
-const char* password = "IRUniversal26";
+// WebServer atiende un cliente por vez y espera hasta 5 s a uno que se conectó y no pidió nada (los navegadores
+// abren conexiones de más). Si hay otro esperando, acá se lo suelta enseguida.
+class ServidorAula : public WebServer {
+public:
+  using WebServer::WebServer;
+  void atender() {
+    if (_currentStatus == HC_WAIT_READ && !_currentClient.available() &&
+        millis() - _statusChange > 100 && _server.hasClient()) {
+      _currentClient.stop();
+      _currentStatus = HC_NONE;
+    }
+    handleClient();
+  }
+};
 
-WebServer server(80);
+ServidorAula server(80);
 
 // ==========================================
 // ESTRUCTURAS
@@ -44,6 +78,8 @@ struct SignalMeta {
 SignalData signalData;
 
 bool learningMode = false;
+unsigned long learningStart = 0;
+bool lucesPrendidas = false;
 
 String pendingDevice;
 String pendingAction;
@@ -93,6 +129,33 @@ int findFreeSlot() {
   }
 
   return -1;
+}
+
+// Señal ya guardada con ese dispositivo y esa acción: al volver a aprender, se reemplaza
+int findSlot(const String &device, const String &action) {
+  for (int i = 0; i < MAX_SIGNALS; i++) {
+    SignalMeta meta = {};
+    if (signalExists(i) && readMetadata(i, meta) &&
+        device.equalsIgnoreCase(meta.device) && action.equalsIgnoreCase(meta.action)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+int slotToSave(const String &device, const String &action) {
+  int slot = findSlot(device, action);
+  return slot != -1 ? slot : findFreeSlot();
+}
+
+// ==========================================
+// LUCES
+// ==========================================
+
+void setLuces(bool prender) {
+  lucesPrendidas = prender;
+  digitalWrite(RELE_PIN, prender ? RELE_PRENDIDO : RELE_APAGADO);
+  Serial.println(prender ? "Luces encendidas." : "Luces apagadas.");
 }
 
 // ==========================================
@@ -222,20 +285,14 @@ void listSignals() {
 
     found = true;
 
-    SignalData temp = {};
-    String key = getSignalKey(i);
+    size_t size = memoria.getBytesLength(getSignalKey(i).c_str());
 
-    size_t size = memoria.getBytesLength(key.c_str());
-
-    if (size > sizeof(temp) ||
-        size < sizeof(uint16_t)) {
+    if (size > sizeof(SignalData)) {
       Serial.print("ID ");
       Serial.print(i + 1);
       Serial.println(": datos invalidos");
       continue;
     }
-
-    memoria.getBytes(key.c_str(), &temp, size);
 
     Serial.print("ID: ");
     Serial.print(i + 1);
@@ -253,7 +310,7 @@ void listSignals() {
     }
 
     Serial.print(" | Duraciones: ");
-    Serial.println(temp.count);
+    Serial.println(size / sizeof(uint16_t) - 1);
   }
 
   if (!found) {
@@ -270,20 +327,25 @@ void listSignals() {
 void saveSignal() {
   uint16_t rawLength = IrReceiver.irparams.rawlen;
 
-  if (rawLength <= 1 ||
-      rawLength - 1 > MAX_RAW_LENGTH) {
+  // Ruido: se ignora y se sigue esperando el control
+  if (rawLength - 1 < MIN_RAW_LENGTH) {
+    IrReceiver.resume();
+    return;
+  }
 
-    Serial.println("Señal demasiado larga o invalida.");
+  // El buffer se llenó: la señal quedó cortada y no serviría
+  if (rawLength >= RAW_BUFFER_LENGTH - 1) {
+    Serial.println("Señal demasiado larga.");
 
     learningMode = false;
     learningStatus = "error";
-    learningMessage = "La señal recibida es demasiado larga o invalida.";
+    learningMessage = "La señal es demasiado larga. Apretá el botón una sola vez, sin mantenerlo.";
 
     IrReceiver.resume();
     return;
   }
 
-  int slot = findFreeSlot();
+  int slot = slotToSave(pendingDevice, pendingAction);
 
   if (slot == -1) {
     Serial.println("No hay espacio disponible.");
@@ -351,9 +413,9 @@ void saveSignal() {
   } else {
 
     learningStatus = "error";
-    learningMessage = "No se pudo guardar la señal.";
+    learningMessage = "No se pudo guardar la señal: la memoria está llena. Borrá alguna que no uses.";
 
-    Serial.println("Error al guardar la señal.");
+    Serial.println("Error al guardar la señal (memoria llena).");
   }
 
   learningMode = false;
@@ -406,6 +468,10 @@ bool transmitSignal(int id) {
 
   Serial.println("Transmision finalizada.");
 
+  // El receptor también escuchó lo que se transmitió: se lo deja listo para volver a aprender
+  IrReceiver.restartAfterSend();
+  IrReceiver.resume();
+
   return true;
 }
 
@@ -414,33 +480,14 @@ bool transmitSignal(int id) {
 // ==========================================
 
 void transmitByName(String device, String action) {
-  for (int i = 0; i < MAX_SIGNALS; i++) {
+  int slot = findSlot(device, action);
 
-    if (!signalExists(i)) {
-      continue;
-    }
-
-    SignalMeta meta = {};
-
-    if (!readMetadata(i, meta)) {
-      continue;
-    }
-
-    if (device.equalsIgnoreCase(meta.device) &&
-        action.equalsIgnoreCase(meta.action)) {
-
-      Serial.print("Dispositivo: ");
-      Serial.println(meta.device);
-
-      Serial.print("Accion: ");
-      Serial.println(meta.action);
-
-      transmitSignal(i + 1);
-      return;
-    }
+  if (slot == -1) {
+    Serial.println("No se encontro esa combinacion.");
+    return;
   }
 
-  Serial.println("No se encontro esa combinacion.");
+  transmitSignal(slot + 1);
 }
 
 // ==========================================
@@ -467,7 +514,7 @@ bool startLearning(String device, String action) {
     return false;
   }
 
-  if (findFreeSlot() == -1) {
+  if (slotToSave(device, action) == -1) {
 
     learningStatus = "error";
     learningMessage = "No hay espacio disponible.";
@@ -480,6 +527,8 @@ bool startLearning(String device, String action) {
   pendingAction = action;
 
   learningMode = true;
+  learningStart = millis();
+  IrReceiver.resume(); // descarta lo que haya captado antes (ruido, otro control o lo que se transmitió)
 
   learningStatus = "learning";
   learningMessage = "Esperando señal del control remoto.";
@@ -639,6 +688,39 @@ void setupWebServer() {
       "text/plain",
       "IR UNIVERSAL OK"
     );
+  });
+
+  // La web del aula, para cualquier navegador conectado a la red del ESP32
+  auto paginaAula = []() {
+    server.send_P(200, "text/html; charset=utf-8", PAGINA_AULA);
+  };
+  server.on("/", HTTP_GET, paginaAula);
+  server.on("/aula/", HTTP_GET, paginaAula);
+
+  server.onNotFound([]() {
+    server.send(404, "application/json", "{\"success\":false,\"message\":\"Esa dirección no existe.\"}");
+  });
+
+  // ==========================================
+  // LUCES
+  // ==========================================
+
+  server.on("/luces", HTTP_GET, []() {
+    server.send(200, "application/json", lucesPrendidas ? "{\"estado\":\"on\"}" : "{\"estado\":\"off\"}");
+  });
+
+  server.on("/luces", HTTP_POST, []() {
+    String estado = server.arg("estado");
+
+    if (estado != "on" && estado != "off") {
+      server.send(400, "application/json", "{\"success\":false,\"message\":\"El estado tiene que ser on u off.\"}");
+      return;
+    }
+
+    setLuces(estado == "on");
+    server.send(200, "application/json", lucesPrendidas
+      ? "{\"success\":true,\"estado\":\"on\",\"message\":\"Luces encendidas.\"}"
+      : "{\"success\":true,\"estado\":\"off\",\"message\":\"Luces apagadas.\"}");
   });
 
   server.on("/signals", HTTP_GET, []() {
@@ -885,6 +967,11 @@ void setupWebServer() {
 // ==========================================
 
 void setup() {
+  // Lo primero: el relé arranca apagado (el nivel se fija antes de habilitar la salida, para que no parpadee)
+  digitalWrite(RELE_PIN, RELE_APAGADO);
+  pinMode(RELE_PIN, OUTPUT);
+  digitalWrite(RELE_PIN, RELE_APAGADO);
+
   Serial.begin(115200);
 
   // Inicializar memoria permanente
@@ -901,7 +988,7 @@ void setup() {
   // Crear red Wi-Fi propia
   WiFi.mode(WIFI_AP);
 
-  bool wifiOK = WiFi.softAP(ssid, password);
+  bool wifiOK = WiFi.softAP(ssid, password, 1, 0, MAX_CELULARES);
 
   if (wifiOK) {
     Serial.println("\nWi-Fi iniciado correctamente.");
@@ -935,12 +1022,20 @@ void setup() {
 void loop() {
 
   // Atender solicitudes HTTP
-  server.handleClient();
+  server.atender();
 
   // Procesar comandos Serial
   if (Serial.available()) {
     String command = Serial.readStringUntil('\n');
     processCommand(command);
+  }
+
+  // Nadie apretó el control: el aprendizaje termina solo (si no, no dejaría transmitir)
+  if (learningMode && millis() - learningStart > LEARNING_TIMEOUT_MS) {
+    learningMode = false;
+    learningStatus = "timeout";
+    learningMessage = "No llegó ninguna señal. Probá de nuevo, más cerca del receptor.";
+    Serial.println(learningMessage);
   }
 
   // Detectar señales infrarrojas
