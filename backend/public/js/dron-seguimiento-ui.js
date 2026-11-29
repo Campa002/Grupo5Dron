@@ -132,7 +132,7 @@ const DronPantallaSeguimiento = (() => {
             this._q('[data-rac="diagnosticar"]').addEventListener('click', () => this._diagnosticar());
             this._q('[data-rac="copiar-diagnostico"]').addEventListener('click', () => this._copiarDiagnostico());
             this._onToque = (e) => {
-                if (!this.activo) return;
+                if (!this.activo || e.target.closest('button')) return; // las cruces y las esquinas no eligen objetivo
                 const [w, h] = this.o.fuenteTamano?.() || [0, 0];
                 const p = puntoEnImagen(e, this.o.cajaVideo, w, h);
                 if (!p) return;

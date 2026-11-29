@@ -1,6 +1,7 @@
 package ar.edu.eest1vl.grupo5dron.plugins;
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -11,6 +12,10 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -52,6 +57,7 @@ import java.util.concurrent.TimeUnit;
  *              "respuestaUdp" {texto, desde, puertoLocal, comando, sinEspera} por cada respuesta del dron.
  *  5. vincularRedWifi() -> {vinculada, motivo, red}. Timeout de 5 s. Un solo callback de red a la vez.
  *  6. info() -> {version, sdkAndroid, redVinculada, red, puertoLocalComandos}.
+ *  7. pantallaCompleta({activa}) -> {}: esconde las barras de Android y acuesta la pantalla, o vuelve a lo normal.
  *  red: "wifi" (WiFi, normalmente el del Tello), "datos" (datos móviles), "ninguna" u "otra".
  *
  * Socket único de comandos: TODO lo que va al Tello (comandos con respuesta, rc y emergency) sale del mismo
@@ -62,7 +68,7 @@ import java.util.concurrent.TimeUnit;
 public class DronNativePlugin extends Plugin {
 
     private static final String TAG = "DronNative";
-    private static final String VERSION = "2.2.0";
+    private static final String VERSION = "2.3.0";
 
     private static final int PUERTO_LOCAL_COMANDOS = 8889;
     private static final int PUERTO_VIDEO = 11111;
@@ -630,6 +636,25 @@ public class DronNativePlugin extends Plugin {
         ret.put("red", red);
         ret.put("puertoLocalComandos", puertoLocalComandos());
         call.resolve(ret);
+    }
+
+    // ----------------------------------------------------------------
+    // pantallaCompleta: el WebView de Capacitor rechaza la Fullscreen API, así que lo hace la actividad
+    // ----------------------------------------------------------------
+    @PluginMethod
+    public void pantallaCompleta(PluginCall call) {
+        boolean activa = Boolean.TRUE.equals(call.getBoolean("activa", false));
+        getActivity().runOnUiThread(() -> {
+            getActivity().setRequestedOrientation(activa
+                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            WindowInsetsControllerCompat barras = WindowCompat.getInsetsController(
+                    getActivity().getWindow(), getActivity().getWindow().getDecorView());
+            barras.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (activa) barras.hide(WindowInsetsCompat.Type.systemBars());
+            else barras.show(WindowInsetsCompat.Type.systemBars());
+            call.resolve();
+        });
     }
 
     // ----------------------------------------------------------------

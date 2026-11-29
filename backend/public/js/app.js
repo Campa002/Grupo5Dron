@@ -94,6 +94,11 @@ const App = (() => {
         info: 'bi-info-circle',
         borrar: 'bi-trash',
         recargar: 'bi-arrow-repeat',
+        ver: 'bi-eye',
+        tenue: 'bi-circle-half',
+        ocultar: 'bi-eye-slash',
+        completa: 'bi-fullscreen',
+        'salir-completa': 'bi-fullscreen-exit',
     });
 
     /**

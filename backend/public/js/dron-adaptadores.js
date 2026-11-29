@@ -25,6 +25,7 @@ const DronAdaptadores = (() => {
     //  cancelarEsperas({comando?})                        -> {canceladas}  (sin comando: todas)
     //  iniciarEscucha({puerto}) / detenerEscucha({puerto})
     //  vincularRedWifi() -> {vinculada, motivo, red}      red: 'wifi' | 'datos' | 'ninguna' | 'otra'
+    //  pantallaCompleta({activa}) -> {}                   sin barras de Android y acostado, o como estaba
     //  info() -> {version, sdkAndroid, redVinculada, red, puertoLocalComandos}
     //  Eventos: 'telemetria' {raw, puerto},
     //           'videoPaquete' {data (base64), tamano, paquetes, perdida, perdidasTotales} y
@@ -86,6 +87,11 @@ const DronAdaptadores = (() => {
 
         info() {
             return this._plugin().info();
+        },
+
+        /** Pantalla completa acostada (true) o normal (false). Si el plugin es viejo, no hace nada. */
+        async pantallaCompleta(activa) {
+            try { await this._plugin().pantallaCompleta({ activa }); } catch (_) { /* queda como estaba */ }
         },
 
         /**

@@ -32,7 +32,14 @@ const Dron = (() => {
     'use strict';
 
     const FAILSAFE_POR_DEFECTO_MS = 3500;
-    const TEXTO_EN_EL_PISO = 'En el piso solo marca el objetivo. Despegá y tocá Seguir para que el dron lo siga.';
+    const TEXTO_EN_EL_PISO = 'Despegá para que el dron siga al objetivo. Ya en el aire, volvé a tocar Seguir.';
+    const CLAVE_CONTROLES = 'grupo5dron_controles_video';
+    // Cruces sobre el video: estado -> [ícono, texto]. El botón de la esquina pasa al siguiente.
+    const CONTROLES_VIDEO = Object.freeze({
+        visibles: ['ver', 'Controles visibles'],
+        tenues: ['tenue', 'Controles más transparentes'],
+        ocultos: ['ocultar', 'Controles ocultos'],
+    });
     // ----------------------------------------------------------------
     // Estado interno
     // ----------------------------------------------------------------
@@ -67,6 +74,7 @@ const Dron = (() => {
     let _onResize = null;
     let _timerResize = null;
     let _tamanoJoystick = 0;
+    let _pantallaCompleta = false;
     let _avisoManiobraTs = 0;      // para no repetir el aviso de "esperá a que termine el movimiento"
     let _objetosGuardados = [];    // "Mis objetos" (para "¿Qué seguir?")
 
@@ -146,7 +154,8 @@ const Dron = (() => {
         document.addEventListener('visibilitychange', _onVisibilidad);
 
         _agregarEventosCabina();
-        _reservarLugarEmergencia();
+        _aplicarControles(_controlesGuardados());
+        _pintarPantallaCompleta();
         if (typeof DronObjetos !== 'undefined' && _pantallaSeg) {
             App.objetosGuardados().then(lista => {
                 if (gen !== _generacion) return;
@@ -349,6 +358,10 @@ const Dron = (() => {
             _pantallaSeg?.abrirPanelObjeto();
             _q('[data-rac="panel-objeto"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
+        on('#btn-controles-video', _siguienteControles);
+        on('#btn-pantalla-completa', () => _ponerPantallaCompleta(!_pantallaCompleta));
+        document.addEventListener('fullscreenchange', _onFullscreen);
+        window.addEventListener('popstate', _onAtras);
         on('#btn-copiar-registro-seg', _copiarRegistroSeguimiento);
         on('#btn-copiar-registro-udp', _copiarRegistroComandos);
         on('#btn-cambiar-mando', _cambiarMando);
@@ -785,6 +798,84 @@ const Dron = (() => {
     }
 
     // ----------------------------------------------------------------
+    // Cruces sobre el video y pantalla completa
+    // ----------------------------------------------------------------
+
+    function _controlesGuardados() {
+        let v = '';
+        try { v = localStorage.getItem(CLAVE_CONTROLES) || ''; } catch (_) { /* sin almacenamiento */ }
+        return v in CONTROLES_VIDEO ? v : 'visibles';
+    }
+
+    function _aplicarControles(estado) {
+        const video = _q('.cab-video');
+        const btn = _q('#btn-controles-video');
+        if (!video || !btn) return;
+        // Antes de ocultarlas se sueltan: ninguna queda apretada sin verse
+        if (estado === 'ocultos') _mando?.soltarTodo();
+        video.dataset.controles = estado;
+        const [ico, texto] = CONTROLES_VIDEO[estado];
+        btn.innerHTML = App.icono(ico);
+        btn.setAttribute('aria-label', `${texto}. Tocar para cambiar`);
+        btn.title = texto;
+    }
+
+    function _siguienteControles() {
+        const estados = Object.keys(CONTROLES_VIDEO);
+        const nuevo = estados[(estados.indexOf(_controlesActuales()) + 1) % estados.length];
+        try { localStorage.setItem(CLAVE_CONTROLES, nuevo); } catch (_) { /* queda solo por esta vez */ }
+        _aplicarControles(nuevo);
+        App.mostrarToast(`${CONTROLES_VIDEO[nuevo][1]}.`, 'info', 1500);
+    }
+
+    function _controlesActuales() {
+        return _q('.cab-video')?.dataset.controles || 'visibles';
+    }
+
+    /**
+     * Video a pantalla completa. Lo que agranda el video es la clase "cab-completa" (CSS): así EMERGENCIA, Aterrizar
+     * y los avisos siguen a la vista. En el navegador, además, Fullscreen API; en el APK, el plugin (el WebView de
+     * Capacitor rechaza la Fullscreen API) esconde las barras de Android y acuesta la pantalla.
+     */
+    async function _ponerPantallaCompleta(si) {
+        if (si === _pantallaCompleta) return;
+        _mando?.soltarTodo(); // los botones cambian de lugar debajo del dedo
+        _pantallaCompleta = si;
+        document.body.classList.toggle('cab-completa', si);
+        _pintarPantallaCompleta();
+        if (si) history.pushState({ cabCompleta: true }, '', window.location.href); // "atrás" sale de pantalla completa
+        else if (history.state?.cabCompleta) history.back();
+
+        if (Plataforma.esApk) { await DronAdaptadores.DronNativo.pantallaCompleta(si); return; }
+        try {
+            if (si) {
+                await document.documentElement.requestFullscreen();
+                await screen.orientation?.lock?.('landscape');
+            } else if (document.fullscreenElement) {
+                await document.exitFullscreen();
+            }
+        } catch (_) { /* sin Fullscreen API (iPhone) o sin girar la pantalla (computadora): igual ocupa toda la ventana */ }
+    }
+
+    function _onFullscreen() {
+        if (!document.fullscreenElement) _ponerPantallaCompleta(false); // Esc o "atrás" del navegador
+    }
+
+    function _onAtras() {
+        _ponerPantallaCompleta(false);
+    }
+
+    function _pintarPantallaCompleta() {
+        const btn = _q('#btn-pantalla-completa');
+        if (!btn) return;
+        const texto = _pantallaCompleta ? 'Salir de pantalla completa' : 'Pantalla completa';
+        btn.innerHTML = App.icono(_pantallaCompleta ? 'salir-completa' : 'completa');
+        btn.setAttribute('aria-label', texto);
+        btn.title = texto;
+        _reservarLugarEmergencia();
+    }
+
+    // ----------------------------------------------------------------
     // Mandos: botones de mantener apretado (por defecto) o joysticks (modo técnico)
     // ----------------------------------------------------------------
 
@@ -964,6 +1055,8 @@ const Dron = (() => {
         if (btnReconectar) btnReconectar.hidden = estado !== 'desconectado';
         // Los botones de movimiento solo se pueden apretar en vuelo (al deshabilitarlos, frenan)
         _mando?.habilitar(estado === 'en_vuelo');
+        const video = _q('.cab-video');
+        if (video) video.dataset.conexion = estado === 'desconectado' || estado === 'conectando' ? 'no' : 'si';
         if (estado === 'desconectado') { const m = _q('#estado-telemetria'); if (m) m.hidden = true; }
     }
 
@@ -1053,84 +1146,71 @@ const Dron = (() => {
                 <button id="btn-cerrar-aviso-fijo" class="btn btn-outline-warning">Entendido</button>
             </div>
 
-            <!-- Zona principal: mando izquierdo | video | mando derecho (botones de mantener apretado o joysticks) -->
+            <!-- Zona principal: el video con las cruces encima y, abajo (o al costado, acostado), los botones -->
             <div class="cab-principal">
-                <div class="cab-lado cab-lado--izq">
-                    <div class="cab-acciones">
-                        <button id="btn-despegar" class="btn btn-primary" disabled>${App.icono('despegar')} Despegar</button>
-                        <button id="btn-aterrizar" class="btn btn-outline-secondary" disabled>${App.icono('aterrizar')} Aterrizar</button>
+                <div class="cab-video rounded border" data-conexion="no">
+                    <canvas id="canvas-video" width="960" height="720"></canvas>
+                    <canvas id="canvas-seguimiento"></canvas>
+                    <!-- Estados sobre la imagen -->
+                    <div class="sobre-imagen">
+                        <span id="estado-conexion" class="badge"><span class="punto punto--advertencia" aria-hidden="true"></span>Conectando...</span>
+                        <span class="badge" title="Batería"><span id="tel-bateria-icono" class="punto" aria-hidden="true"></span><span class="fw-normal opacity-75">Bat. </span><span id="tel-bateria-valor">--%</span></span>
+                        <span class="badge" title="Altura"><span class="fw-normal opacity-75">Alt. </span><span id="tel-altura-valor">-- cm</span></span>
+                        <span id="estado-telemetria" class="badge text-warning" hidden><span class="punto punto--alerta" aria-hidden="true"></span>Sin datos del dron</span>
+                        <span id="cab-chip-seguimiento" class="badge" hidden></span>
+                        <span id="cab-chip-fps" class="badge solo-tecnico" hidden></span>
                     </div>
-                    <div class="cab-mando">
-                        <span class="small text-body-secondary">Subir y bajar · Girar</span>
-                        <div class="cab-cruz cab-cruz--mantener">
+                    <!-- Avisos sobre la imagen (conexión y seguimiento): siempre por encima de las cruces -->
+                    <div class="cab-mensajes">
+                        <div id="overlay-video-off" class="cab-mensaje">Sin señal de video</div>
+                        <div id="cab-cartel" class="cab-mensaje cab-mensaje--seguimiento" hidden></div>
+                    </div>
+                    <button id="btn-controles-video" class="btn cab-esquina cab-esquina--izq"></button>
+                    <button id="btn-pantalla-completa" class="btn cab-esquina cab-esquina--der"></button>
+                    <div class="cab-mando cab-mando--izq" role="group" aria-label="Subir y bajar, girar">
+                        <div class="cab-cruz">
                             <span></span>${mantener('subir', 'Subir', 'chevron-arriba')}<span></span>
                             ${mantener('girar-izq', 'Girar a la izquierda', 'girar-izq')}<span></span>${mantener('girar-der', 'Girar a la derecha', 'girar-der')}
                             <span></span>${mantener('bajar', 'Bajar', 'chevron-abajo')}<span></span>
                         </div>
                     </div>
-                    <div class="cab-joystick" hidden>
-                        <span class="small text-body-secondary">Subir y bajar · Girar</span>
-                        <div id="joystick-izquierdo"></div>
-                    </div>
-                </div>
-
-                <div class="cab-video rounded border">
-                    <canvas id="canvas-video" width="960" height="720"></canvas>
-                    <canvas id="canvas-seguimiento"></canvas>
-                    <div id="overlay-video-off" class="caja-video__aviso">Sin señal de video</div>
-                    <!-- Estados sobre la imagen -->
-                    <div class="sobre-imagen">
-                        <div class="sobre-imagen__grupo">
-                            <span id="estado-conexion" class="badge"><span class="punto punto--advertencia" aria-hidden="true"></span>Conectando...</span>
-                            <span id="estado-telemetria" class="badge text-warning" hidden><span class="punto punto--alerta" aria-hidden="true"></span>Sin datos del dron</span>
-                            <span id="cab-chip-seguimiento" class="badge" hidden></span>
-                        </div>
-                        <div class="sobre-imagen__grupo sobre-imagen__grupo--der">
-                            <span class="badge" title="Batería"><span id="tel-bateria-icono" class="punto" aria-hidden="true"></span><span class="fw-normal opacity-75">Bat. </span><span id="tel-bateria-valor">--%</span></span>
-                            <span class="badge" title="Altura"><span class="fw-normal opacity-75">Alt. </span><span id="tel-altura-valor">-- cm</span></span>
-                            <span id="cab-chip-fps" class="badge solo-tecnico" hidden></span>
-                        </div>
-                    </div>
-                    <div id="cab-cartel" class="cartel-seguimiento" hidden></div>
-                </div>
-
-                <!-- Velocidad de los botones (arranca siempre en Lenta) -->
-                <div id="cab-velocidad" class="cab-velocidad">
-                    <div class="btn-group" role="group" aria-label="Velocidad">
-                        <button class="btn btn-outline-primary cab-vel" data-velocidad="lenta" aria-pressed="true">Lenta</button>
-                        <button class="btn btn-outline-primary cab-vel" data-velocidad="normal" aria-pressed="false">Normal</button>
-                        <button class="btn btn-outline-primary cab-vel" data-velocidad="rapida" aria-pressed="false">Rápida</button>
-                    </div>
-                    <p class="small text-body-secondary mb-0 mt-1">Mantené apretado para mover el dron; soltá para frenar.</p>
-                </div>
-
-                <div class="cab-lado cab-lado--der">
-                    <div class="cab-acciones">
-                        <button id="btn-toggle-giro" class="btn btn-outline-secondary">Inclinación: apagada</button>
-                        <div class="cab-seguir">
-                            <button id="btn-toggle-seguimiento" class="btn btn-outline-primary">Seguir persona</button>
-                            <button id="btn-atajo-objeto" class="btn btn-outline-primary">Seguir objeto</button>
-                        </div>
-                    </div>
-                    <div class="cab-mando">
-                        <span class="small text-body-secondary">Avanzar · De costado</span>
-                        <div class="cab-cruz cab-cruz--mantener">
+                    <div class="cab-mando cab-mando--der" role="group" aria-label="Avanzar, de costado">
+                        <div class="cab-cruz">
                             <span></span>${mantener('adelante', 'Adelante', 'tri-arriba')}<span></span>
                             ${mantener('izquierda', 'Izquierda', 'tri-izq')}<span></span>${mantener('derecha', 'Derecha', 'tri-der')}
                             <span></span>${mantener('atras', 'Atrás', 'tri-abajo')}<span></span>
                         </div>
                     </div>
-                    <div class="cab-joystick" hidden>
-                        <span class="small text-body-secondary">Avanzar · De costado</span>
-                        <div id="joystick-derecho"></div>
+                </div>
+
+                <div class="cab-panel">
+                    <div class="cab-acciones">
+                        <button id="btn-despegar" class="btn btn-primary" disabled>${App.icono('despegar')} Despegar</button>
+                        <button id="btn-toggle-giro" class="btn btn-outline-secondary">Inclinación: apagada</button>
+                        <button id="btn-aterrizar" class="btn btn-outline-secondary" disabled>${App.icono('aterrizar')} Aterrizar</button>
+                        <div class="cab-seguir">
+                            <button id="btn-toggle-seguimiento" class="btn btn-outline-primary">Seguir persona</button>
+                            <button id="btn-atajo-objeto" class="btn btn-outline-primary">Seguir objeto</button>
+                        </div>
+                    </div>
+                    <button id="btn-reconectar" class="btn btn-primary w-100" hidden>Reconectar</button>
+                    <!-- Velocidad de los botones (arranca siempre en Lenta) -->
+                    <div id="cab-velocidad" class="cab-velocidad">
+                        <div class="btn-group w-100" role="group" aria-label="Velocidad">
+                            <button class="btn btn-outline-primary cab-vel" data-velocidad="lenta" aria-pressed="true">Lenta</button>
+                            <button class="btn btn-outline-primary cab-vel" data-velocidad="normal" aria-pressed="false">Normal</button>
+                            <button class="btn btn-outline-primary cab-vel" data-velocidad="rapida" aria-pressed="false">Rápida</button>
+                        </div>
+                        <p class="small text-body-secondary text-center mb-0 mt-1">Mantené apretado para mover el dron; soltá para frenar.</p>
+                    </div>
+                    <div class="cab-joysticks">
+                        <div class="cab-joystick" hidden><div id="joystick-izquierdo"></div></div>
+                        <div class="cab-joystick" hidden><div id="joystick-derecho"></div></div>
                     </div>
                 </div>
             </div>
 
-            <div class="d-flex flex-wrap gap-2 mt-2">
-                <button id="btn-reconectar" class="btn btn-primary flex-fill" hidden>Reconectar</button>
-                <button id="btn-ir-config-dron" class="btn btn-outline-secondary flex-fill solo-tecnico">Config. Dron</button>
-            </div>
+            <button id="btn-ir-config-dron" class="btn btn-outline-secondary mt-2 solo-tecnico">Config. Dron</button>
 
             <!-- Seguimiento estilo RAC (las tarjetas las arma dron-seguimiento-ui.js) -->
             <section class="border-top pt-4 mt-3">
@@ -1192,6 +1272,9 @@ const Dron = (() => {
         _detenerWatchdog();
         clearTimeout(_timerResize);
         if (_onResize) { window.removeEventListener('resize', _onResize); _onResize = null; }
+        document.removeEventListener('fullscreenchange', _onFullscreen);
+        window.removeEventListener('popstate', _onAtras);
+        _ponerPantallaCompleta(false);
 
         _modoGiro = false;
         _modoSeguimiento = false;
