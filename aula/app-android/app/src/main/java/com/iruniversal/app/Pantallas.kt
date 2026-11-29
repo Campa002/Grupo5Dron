@@ -35,7 +35,7 @@ private enum class Seccion(val titulo: String, val icono: Int) {
 
 @Composable
 private fun Etiqueta(texto: String) =
-    Text(texto.uppercase(), style = MaterialTheme.typography.labelMedium, color = Celeste)
+    Text(texto.uppercase(), style = LetraEtiqueta, color = Celeste)
 
 @Composable
 private fun Titulo(texto: String, modifier: Modifier = Modifier) =
@@ -272,11 +272,11 @@ private fun Dispositivos(aula: EstadoAula) {
             Tarjeta {
                 Text(d.name, style = MaterialTheme.typography.titleMedium, color = Texto)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BotonSecundario(if (d.encender != null) "Encender" else "Encender: sin señal", Modifier.weight(1f), activo && d.encender != null) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BotonSecundario(if (d.encender != null) "Encender" else "Encender: sin señal", Modifier.weight(1f).fillMaxHeight(), activo && d.encender != null) {
                         d.encender?.let(aula::transmitir)
                     }
-                    BotonSecundario(if (d.apagar != null) "Apagar" else "Apagar: sin señal", Modifier.weight(1f), activo && d.apagar != null, color = Texto, borde = BordeBoton) {
+                    BotonSecundario(if (d.apagar != null) "Apagar" else "Apagar: sin señal", Modifier.weight(1f).fillMaxHeight(), activo && d.apagar != null, color = Texto, borde = BordeBoton) {
                         d.apagar?.let(aula::transmitir)
                     }
                 }

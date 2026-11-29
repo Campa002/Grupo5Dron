@@ -181,6 +181,51 @@ Todo con el ESP32 alimentado por USB (de la notebook o del cargador). **Sin 220 
 - **Debería:** el ESP32 no se reinicia (en la app sigue "en línea") y el relé y los LEDs andan igual.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Cargador usado (A): ____ — Qué pasó: ____________________
 
+
+## B bis. ESP32 nuevo (IR Universal) y app "Grupo 5 Aula" nueva
+
+Reemplaza a la parte B (la del servidor). Sin 220 V en el relé. El firmware y cómo subirlo: `aula/firmware-esp32/README.md`.
+
+### N1. Arranque y red
+- **Hacer:** subí `sketch_nov17a`, abrí el monitor serie (115200) y buscá la red WiFi en el celular.
+- **Debería:** sin clic del relé al arrancar; "Wi-Fi iniciado correctamente", IP 192.168.4.1; la red **IR-UNIVERSAL** aparece y deja entrar con la contraseña.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### N2. Luces (relé, GPIO 26)
+- **Hacer:** desde la web `http://192.168.4.1` y desde la app: Encender y Apagar.
+- **Debería:** un clic por orden, y la web y la app muestran el mismo estado (tarda hasta 8 s en verse en la otra). Si prende al revés: `RELE_PRENDIDO HIGH`.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Activo en: ☐ bajo ☐ alto — Qué pasó: ____________________
+
+### N3. Aprender y transmitir el proyector (GPIO 15 y 18)
+- **Hacer:** Agregar dispositivo → Proyector → Encendido; apretá el botón del control a menos de 1 m del receptor. Después Aprender apagado. Transmití los dos.
+- **Debería:** "Listo: la señal quedó guardada" y el proyector obedece a los dos.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### N4. Aprender y transmitir el aire (código largo)
+- **Hacer:** igual con el aire. En el monitor serie mandá `L` y anotá "Duraciones".
+- **Debería:** entre 200 y 700 duraciones, y el aire obedece. Si dice "demasiado larga", apretá una sola vez.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Duraciones: ____ — Qué pasó: ____________________
+
+### N5. Seguir aprendiendo después de transmitir
+- **Hacer:** transmití tres veces seguidas y después volvé a aprender una señal.
+- **Debería:** espera el control (no guarda sola lo que acaba de transmitir) y la reemplaza.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### N6. Memoria
+- **Hacer:** aprendé todas las señales que usarían en el aula. Desenchufá y volvé a enchufar.
+- **Debería:** siguen todas. Si avisa "la memoria está llena", anotá cuántas entraron.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Entraron: ____ — Qué pasó: ____________________
+
+### N7. Datos móviles prendidos y varios celulares
+- **Hacer:** con los datos móviles prendidos, usá la app (no la web). Después, tres celulares a la vez: uno transmite, otro mira la web y otro aprende.
+- **Debería:** la app anda aunque la red no tenga internet (el navegador puede pedir que apagues los datos). Nada se cuelga más de un par de segundos.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### N8. Sin la red
+- **Hacer:** salí de IR-UNIVERSAL con la app abierta.
+- **Debería:** "Conectá el celular a la red WiFi IR-UNIVERSAL." y Reintentar.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
 ---
 
 ## C. App del dron sin dron (cámara del celular)
@@ -250,9 +295,14 @@ Celular conectado al WiFi del Tello (`TELLO-…`). Los datos móviles pueden que
 - **Debería:** "Conectado (en tierra)", batería y altura sobre el video, video del Tello sin cuadros rotos, "Despegar" habilitado (si dice "Esperando datos del dron…", esperá unos segundos).
 - **Resultado:** ☐ Anduvo ☐ No anduvo — ¿Video con cuadros rotos? ☐ sí ☐ no — Qué pasó: ____________________
 
+### D2b. Cruces sobre el video y pantalla completa
+- **Hacer:** sin despegar, tocá el botón del ojo tres veces. Cerrá la app y volvé a entrar. Tocá el botón de pantalla completa; salí con "atrás"; entrá otra vez y salí con el mismo botón.
+- **Debería:** las cruces pasan de visibles a más transparentes y a ocultas, y al volver a entrar quedan como estaban. En pantalla completa se acuesta la pantalla, se esconden las barras de Android y se ven las cruces, Aterrizar y EMERGENCIA; "atrás" sale sin irse de la cabina. Nada se pisa, parado ni acostado.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
 ### D3. Seguimiento en el piso: solo marca, no manda nada
 - **Hacer:** con el dron en la mano (o sobre una mesa) apuntando a una persona a 2 o 3 m, tocá **Seguir persona** (fila de arriba).
-- **Debería:** recuadro en la cara con la etiqueta "Persona 9x %", "Siguiendo: Persona" y el cartel "En el piso solo marca el objetivo. Despegá y tocá Seguir para que el dron lo siga." Los motores no arrancan y el dron no hace nada. El botón pasa a decir "Detener seguimiento" y "Seguir objeto" se oculta.
+- **Debería:** recuadro en la cara con la etiqueta "Persona 9x %", "Siguiendo: Persona" y el cartel "Despegá para que el dron siga al objetivo. Ya en el aire, volvé a tocar Seguir." Los motores no arrancan y el dron no hace nada. El botón pasa a decir "Detener seguimiento" y "Seguir objeto" se oculta.
 - **Hacer después:** tocá **Detener seguimiento**.
 - **Debería:** "Seguimiento detenido." y el botón vuelve a decir "Seguir persona". (Si en vez de eso despegás con el seguimiento andando, se detiene solo con el aviso "Seguimiento detenido para despegar. En el aire, tocá Seguir…": se ve en F1.)
 - **Resultado:** ☐ Anduvo ☐ No anduvo — FPS: ____ — Qué pasó: ____________________
