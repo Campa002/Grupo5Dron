@@ -6,7 +6,7 @@
  *  - "Cámara del celular" (#/seguimiento): para probar sin dron; nunca se manda nada al dron.
  *  - "Video del dron" (cabina): en el piso solo marca el objetivo; en vuelo, la cabina mueve el dron.
  * Tiene: Seguir persona / Seguir objeto (con la lista de objetos y "Agregar objeto propio") / Detener,
- * tarjeta de Estado, Análisis de confianza e Historial de detección (últimos 20, con Limpiar).
+ * tarjeta de Estado, Análisis de confianza e Historial de detección (últimos 50, con Limpiar; queda guardado en el teléfono).
  * El comando calculado y el Diagnóstico de la detección son del modo técnico.
  * El video con los recuadros lo dibuja DronSeguimiento; acá solo se escucha el toque para elegir.
  *
@@ -17,7 +17,36 @@
 const DronPantallaSeguimiento = (() => {
     'use strict';
 
-    const MAX_HISTORIAL = 20;
+    const MAX_HISTORIAL = 50;
+    const CLAVE_HISTORIAL = 'grupo5dron_historial';
+    const CLAVE_OBJETO = 'grupo5dron_ultimo_objeto'; // lo último elegido en la lista: solo queda marcado, no arranca nada
+
+    function leerGuardado(clave) {
+        try { return JSON.parse(globalThis.localStorage?.getItem(clave) || 'null'); } catch (_) { return null; }
+    }
+
+    function guardar(clave, valor) {
+        try { globalThis.localStorage?.setItem(clave, JSON.stringify(valor)); } catch (_) { /* queda solo por esta vez */ }
+    }
+
+    /** El historial guardado en el teléfono: lo más nuevo arriba, como mucho 50. Lo que esté roto se descarta. */
+    const Historial = {
+        leer() {
+            const datos = leerGuardado(CLAVE_HISTORIAL);
+            if (!Array.isArray(datos)) return [];
+            return datos.filter(h => h && typeof h.texto === 'string' && Number.isFinite(h.cuando) &&
+                ['exito', 'advertencia', 'error'].includes(h.color) && typeof h.porcentaje === 'string').slice(0, MAX_HISTORIAL);
+        },
+        agregar(lista, entrada) {
+            const nueva = [entrada, ...lista].slice(0, MAX_HISTORIAL);
+            guardar(CLAVE_HISTORIAL, nueva);
+            return nueva;
+        },
+        limpiar() {
+            try { globalThis.localStorage?.removeItem(CLAVE_HISTORIAL); } catch (_) { /* sin almacenamiento */ }
+            return [];
+        },
+    };
 
     /**
      * Pasa un toque sobre la caja del video a coordenadas de la imagen (0 a 1), teniendo en cuenta
@@ -34,7 +63,7 @@ const DronPantallaSeguimiento = (() => {
         return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
     }
 
-    const hora = () => new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const fechaYHora = ms => new Date(ms).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     const pc = v => `${Math.round((v || 0) * 100)} %`;
 
     class Pantalla {
@@ -53,13 +82,14 @@ const DronPantallaSeguimiento = (() => {
         constructor(o) {
             this.o = o;
             this.activo = false;
-            this.historial = [];
+            this.historial = Historial.leer();
             this._ultimo = 0;
             this._diagnostico = null;
             this._metaPedida = null;
             this._render();
             this.setObjetos([]);
             this._eventos();
+            this._pintarHistorial();
         }
 
         _q(sel) { return this.o.contenedor.querySelector(sel); }
@@ -124,9 +154,11 @@ const DronPantallaSeguimiento = (() => {
                 const [tipo, ...resto] = v.split(':');
                 const valor = resto.join(':');
                 if (!valor) return;
+                guardar(CLAVE_OBJETO, v);
                 this._mostrarPanelObjeto(false);
                 this._pedir(tipo === 'mio' ? { tipo: 'mio', id: valor } : { tipo: 'clase', clase: valor });
             });
+            this._q('[data-rac="objeto"]').addEventListener('change', e => guardar(CLAVE_OBJETO, e.target.value));
             this._q('[data-rac="detener"]')?.addEventListener('click', () => this.o.onDetener());
             this._q('[data-rac="limpiar"]').addEventListener('click', () => this.limpiarHistorial());
             this._q('[data-rac="diagnosticar"]').addEventListener('click', () => this._diagnosticar());
@@ -179,7 +211,8 @@ const DronPantallaSeguimiento = (() => {
             if (objetos.length) grupos.push(grupo('Mis objetos', objetos.map(o => new Option(o.nombre, `mio:${o.id}`))));
             grupos.push(grupo('Objetos que reconoce la app', DronSeguimiento.clasesParaSeguir().map(c => new Option(c.nombre, `clase:${c.clase}`))));
             sel.replaceChildren(...grupos);
-            if (anterior && [...sel.options].some(o => o.value === anterior)) sel.value = anterior;
+            const elegido = [leerGuardado(CLAVE_OBJETO), anterior].find(v => v && [...sel.options].some(o => o.value === v));
+            if (elegido) sel.value = elegido;
         }
 
         /** Marca qué botón corresponde a lo que se sigue (por ejemplo, si se arrancó desde otro lado). */
@@ -197,12 +230,13 @@ const DronPantallaSeguimiento = (() => {
             objeto?.classList.toggle('active', !!meta && meta.tipo !== 'persona');
         }
 
-        /** Iniciado o detenido: habilita los botones; confianza e historial solo mientras sigue. */
+        /** Iniciado o detenido: habilita los botones; la confianza, solo mientras sigue. */
         setActivo(activo) {
             this.activo = activo;
             const detener = this._q('[data-rac="detener"]');
             if (detener) detener.disabled = !activo;
-            for (const r of ['tarjeta-confianza', 'tarjeta-historial', 'ayuda-tocar']) this._q(`[data-rac="${r}"]`).hidden = !activo;
+            for (const r of ['tarjeta-confianza', 'ayuda-tocar']) this._q(`[data-rac="${r}"]`).hidden = !activo;
+            this._verHistorial();
             if (this.o.chipFps) this.o.chipFps.hidden = !activo;
             this._marcarBotones();
             if (!activo) {
@@ -279,10 +313,9 @@ const DronPantallaSeguimiento = (() => {
             return fila;
         }
 
-        /** Agrega una línea al historial (lo más nuevo arriba; como mucho 20). */
+        /** Agrega una línea al historial (lo más nuevo arriba) y la guarda. */
         agregarHistorial(color, texto, porcentaje) {
-            this.historial.unshift({ color, texto, porcentaje, hora: hora() });
-            if (this.historial.length > MAX_HISTORIAL) this.historial.length = MAX_HISTORIAL;
+            this.historial = Historial.agregar(this.historial, { color, texto, porcentaje, cuando: Date.now() });
             this._pintarHistorial();
         }
 
@@ -291,29 +324,35 @@ const DronPantallaSeguimiento = (() => {
             if (nuevo === 'siguiendo' && anterior !== 'perdiendo') {
                 this.agregarHistorial('exito', `Siguiendo: ${info.nombre}${info.objetivo?.tipo === 'cara' ? ' (cara)' : ''}`, pc(info.objetivo?.conf));
             } else if (nuevo === 'perdido') {
-                this.agregarHistorial('error', 'Objetivo perdido', '');
+                this.agregarHistorial('error', `Objetivo perdido${info?.nombre ? `: ${info.nombre}` : ''}`, '');
             }
         }
 
         limpiarHistorial() {
-            this.historial = [];
+            this.historial = Historial.limpiar();
             this._pintarHistorial();
         }
 
+        /** Detenido, la tarjeta se ve solo si hay algo guardado. */
+        _verHistorial() {
+            this._q('[data-rac="tarjeta-historial"]').hidden = !this.activo && this.historial.length === 0;
+        }
+
         _pintarHistorial() {
+            this._verHistorial();
             const ol = this._q('[data-rac="historial"]');
             ol.replaceChildren(...this.historial.map(h => {
                 const li = document.createElement('li');
                 li.className = 'list-group-item d-flex gap-2 align-items-center px-0 small';
                 const estado = document.createElement('span');
-                estado.className = 'flex-grow-1 text-truncate';
+                estado.className = 'flex-grow-1 text-break';
                 App.textoConPunto(estado, h.color, h.texto);
                 const pct = document.createElement('span');
-                pct.className = 'text-body-secondary';
+                pct.className = 'text-body-secondary text-nowrap';
                 pct.textContent = h.porcentaje;
                 const t = document.createElement('time');
-                t.className = 'text-body-secondary';
-                t.textContent = h.hora;
+                t.className = 'text-body-secondary text-nowrap';
+                t.textContent = fechaYHora(h.cuando);
                 li.append(estado, pct, t);
                 return li;
             }));
@@ -368,5 +407,8 @@ const DronPantallaSeguimiento = (() => {
         }
     }
 
-    return { Pantalla, puntoEnImagen };
+    return { Pantalla, puntoEnImagen, Historial, CLAVE_OBJETO };
 })();
+
+// Para las pruebas con Node
+if (typeof module !== 'undefined' && module.exports) module.exports = DronPantallaSeguimiento;

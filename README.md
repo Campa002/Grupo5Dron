@@ -78,7 +78,7 @@ La app del dron funciona sola. La del aula necesita el ESP32 ([cómo cargarlo](d
 ## Pruebas rápidas en la PC
 
 ```bash
-node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js
+node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js
 ```
 
 ```bash

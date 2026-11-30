@@ -222,6 +222,7 @@ body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 .rac-estado[data-color="error"] .rac-estado__titulo { color: var(--bs-danger); }
 .rac-modo--real { color: var(--bs-warning) !important; }
 .progress-bar[data-cuenta="si"] { background-color: var(--bs-success); }
+.rac { grid-template-columns: minmax(0, 1fr); } /* lo largo se corta en varias líneas, no ensancha la página */
 .rac-historial { max-height: 14rem; overflow-y: auto; }
 .rac-diag-conclusion[data-ok="no"] {
     --bs-alert-color: var(--bs-danger-text-emphasis);

@@ -119,7 +119,7 @@ Firma: si existe el secreto `DEBUG_KEYSTORE_BASE64`, los dos APK salen firmados 
 ## Probar en la PC
 
 ```bash
-node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js
+node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js
 ```
 
 ```bash
