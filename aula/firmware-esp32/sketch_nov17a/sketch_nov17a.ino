@@ -16,6 +16,9 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <LittleFS.h>
+#include <ESPmDNS.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 #include "pagina_aula.h"
 
 #if !__has_include("secrets.h")
@@ -37,6 +40,9 @@
 const char* ssid = "IR-UNIVERSAL";
 static_assert(sizeof(AULA_CLAVE) >= 9 && sizeof(AULA_CLAVE) <= 64, "AULA_CLAVE tiene que tener de 8 a 63 letras.");
 #define REINTENTO_COLEGIO_MS 60000UL
+#define NOMBRE_LOCAL "grupo5aula"   // http://grupo5aula.local (no todos los celulares lo entienden)
+#define AVISO_IP_MS 600000UL        // cada cuánto se le avisa la IP al hosting
+#define AVISO_FALLIDO_MS 60000UL    // si falló, se prueba antes
 #define MAX_CELULARES 4     // conexiones WiFi a la vez
 
 #define MAX_SIGNALS 20
@@ -1029,6 +1035,41 @@ void conectarColegio() {
   WiFi.begin(COLEGIO_WIFI, COLEGIO_CLAVE);
 }
 
+// El WiFi del colegio da una IP que puede cambiar: se la manda al hosting, que arma el link fijo del aula.
+// El certificado del hosting se verifica, para no darle el token a otro.
+bool mandarIp(const IPAddress &ip) {
+  NetworkClientSecure cliente;
+  cliente.useBuiltinCACertBundle();
+  cliente.setHandshakeTimeout(15);
+  HTTPClient http;
+  http.setConnectTimeout(8000);
+  http.setTimeout(8000);
+  if (!http.begin(cliente, HOSTING_URL "/aula/ip.php")) return false;
+  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  int codigo = http.POST("token=" HOSTING_TOKEN "&ip=" + ip.toString());
+  http.end();
+  Serial.printf("Aviso de la IP al hosting: %s (%d)\n", codigo == 200 ? "listo" : "no se pudo", codigo);
+  return codigo == 200;
+}
+
+// Va en su propia tarea: una conexión lenta no frena al servidor del aula
+void tareaAvisarIp(void *) {
+  IPAddress avisada;
+  unsigned long ultimo = 0, espera = 0;
+  for (;;) {
+    delay(1000);
+    if (WiFi.status() != WL_CONNECTED) {
+      avisada = IPAddress();
+      continue;
+    }
+    IPAddress ip = WiFi.localIP();
+    if (ip == avisada && millis() - ultimo < espera) continue;
+    espera = mandarIp(ip) ? AVISO_IP_MS : AVISO_FALLIDO_MS;
+    avisada = ip;
+    ultimo = millis();
+  }
+}
+
 void iniciarRedes() {
   WiFi.persistent(false); // las claves no quedan copiadas en la memoria
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
@@ -1037,6 +1078,7 @@ void iniciarRedes() {
   }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
 
   bool conColegio = strlen(COLEGIO_WIFI) > 0;
+  WiFi.setHostname(NOMBRE_LOCAL);
   WiFi.mode(conColegio ? WIFI_AP_STA : WIFI_AP);
   WiFi.setSleep(false);
 
@@ -1056,7 +1098,10 @@ Wi-Fi iniciado correctamente.");
   if (conColegio) {
     WiFi.setAutoReconnect(false);
     conectarColegio();
+    if (strlen(HOSTING_URL) > 0) xTaskCreatePinnedToCore(tareaAvisarIp, "avisarIp", 12288, nullptr, 1, nullptr, 0);
   }
+
+  if (MDNS.begin(NOMBRE_LOCAL)) MDNS.addService("http", "tcp", 80);
 }
 
 // WiFi.begin() vuelve enseguida: si el colegio no está, lo demás sigue andando

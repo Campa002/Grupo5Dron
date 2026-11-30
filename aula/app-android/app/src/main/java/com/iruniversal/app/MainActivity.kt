@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        Esp32.escucharWifi(applicationContext)
+        Esp32.iniciar(applicationContext)
         val aula = EstadoAula(lifecycleScope)
         setContent { Grupo5Theme { AulaApp(aula) } }
         // Con la app a la vista se vuelve a consultar cada 8 s (las luces pueden cambiar desde otro celular)

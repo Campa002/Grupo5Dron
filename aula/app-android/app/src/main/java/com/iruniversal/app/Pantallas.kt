@@ -466,9 +466,9 @@ private fun Ajustes(aula: EstadoAula) = Column(
         Titulo("Conexión con el aula")
     }
     Tarjeta {
-        Text("Red WiFi: $RED_AULA", color = Texto, fontWeight = FontWeight.SemiBold)
+        Text("WiFi del colegio o $RED_AULA", color = Texto, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Suave("La crea el equipo del aula. No tiene internet: si el celular pregunta, elegí seguir conectado.")
+        Suave("La app encuentra sola el equipo del aula. $RED_AULA no tiene internet: si el celular pregunta, elegí seguir conectado.")
         Spacer(Modifier.height(12.dp))
         BotonPrincipal(if (aula.comprobando) "Comprobando..." else "Comprobar conexión", activo = !aula.comprobando) { aula.reintentar() }
         Spacer(Modifier.height(8.dp))

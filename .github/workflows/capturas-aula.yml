@@ -3,7 +3,7 @@ name: Probar la app del aula en un emulador
 # La app contra el ESP32 simulado (aula/pruebas), en varios tamaños de pantalla. Deja las capturas como artefacto.
 on:
   pull_request:
-    paths: [ "aula/app-android/**", "aula/pruebas/**", ".github/workflows/capturas-aula.yml" ]
+    paths: [ "aula/app-android/**", "aula/pruebas/**", "hosting/aula/**", ".github/workflows/capturas-aula.yml" ]
   workflow_dispatch:
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
         working-directory: aula/app-android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug -Phosting=http://10.0.2.2:8093
           ./gradlew --stop
 
       - name: 4. Permitir la aceleración del emulador (KVM)

@@ -39,12 +39,15 @@ jobs:
       - name: Sintaxis PHP (php -l)
         run: |
           php -v
-          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+          find backend hosting -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Web del ESP32 (arma los archivos y prueba el simulador)
         run: |
           node scripts/armar-web-esp32.js
           node --test aula/pruebas/esp32-simulado.test.js
+
+      - name: Hosting (aviso de la IP y redirección, con PHP y el ESP32 simulado)
+        run: node --test aula/pruebas/hosting.test.js
 
       - name: Balance de llaves y referencias a archivos
         run: |

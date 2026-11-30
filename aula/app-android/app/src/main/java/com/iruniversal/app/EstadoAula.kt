@@ -56,6 +56,7 @@ class EstadoAula(private val scope: CoroutineScope) {
         if (estado.sinRed) return
         // Contesta otro equipo (por ejemplo, el router de otra red con la misma dirección)
         if (estado.mensaje.trim() != "IR UNIVERSAL OK") {
+            Esp32.olvidar()
             conectado = false
             return
         }

@@ -12,10 +12,11 @@ android {
     defaultConfig {
         applicationId = "com.iruniversal.app"
         minSdk = 26
-        targetSdk = 37
-        versionCode = 2
-        versionName = "2.0"
-
+        // 37 pide un permiso aparte para hablar con equipos de la red local
+        targetSdk = 36
+        versionCode = 3
+        versionName = "2.1"
+        buildConfigField("String", "HOSTING", "\"${providers.gradleProperty("hosting").get()}\"")
     }
 
     buildTypes {

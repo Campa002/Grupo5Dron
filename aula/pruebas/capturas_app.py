@@ -2,13 +2,17 @@
 
 Uso: python3 aula/pruebas/capturas_app.py <apk> <carpeta de salida>
 El emulador tiene que ser una imagen sin Play Store (hace falta adb root): lo que la app manda a
-192.168.4.1:80 se desvía al ESP32 simulado de la PC (10.0.2.2:8092).
+192.168.4.1:80 (y a 10.9.9.9:80, la IP "del colegio") se desvía al ESP32 simulado de la PC (10.0.2.2:8092).
+El hosting es el de la carpeta hosting/, con php en el puerto 8093 (la app se compila con -Phosting=http://10.0.2.2:8093).
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 
 APK, SALIDA = sys.argv[1], sys.argv[2]
 PAQUETE = 'com.iruniversal.app'
@@ -93,19 +97,49 @@ adb('wait-for-device')
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 0')
 sh('wm density 160')
 simulado = subprocess.Popen(['node', os.path.join(os.path.dirname(__file__), 'esp32-simulado.js'), '8092', '2500'])
+RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+WEB = os.path.join(SALIDA, '..', 'hosting-prueba')
+shutil.copytree(os.path.join(RAIZ, 'hosting'), WEB, dirs_exist_ok=True)
+TOKEN = 'tokendeprueba' * 3
+with open(os.path.join(WEB, 'aula', 'config.php'), 'w') as f:
+    f.write(f"<?php return ['token' => '{TOKEN}'];")
+hosting = subprocess.Popen(['php', '-S', '0.0.0.0:8093', '-t', WEB], stderr=subprocess.DEVNULL)
+IP_COLEGIO = '10.9.9.9'
+
+
+def desviar(ip, poner=True):
+    sh(f'iptables -t nat -{"A" if poner else "D"} OUTPUT -d {ip} -p tcp --dport 80 -j DNAT --to-destination 10.0.2.2:8092')
+
+
+def abrir():
+    sh(f'am force-stop {PAQUETE}')
+    sh(f'am start -n {PAQUETE}/.MainActivity')
+
+
 adb('install', '-r', APK)
 
 # 1. Sin la red del ESP32
 tamano(360, 740)
-sh(f'am start -n {PAQUETE}/.MainActivity')
-comprobar(ver('Conectá el celular a la red WiFi IR-UNIVERSAL.', 40), 'sin el ESP32, dice qué hacer')
+abrir()
+comprobar(ver('Conectate al WiFi del colegio o a la red IR-UNIVERSAL', 60), 'sin el ESP32, dice qué hacer')
 comprobar(ver('Reintentar', 2), 'sin el ESP32, ofrece Reintentar')
 captura('app-sin-conexion-360x740')
 
-# 2. Con el ESP32 simulado
-print(sh('iptables -t nat -A OUTPUT -d 192.168.4.1 -p tcp --dport 80 -j DNAT --to-destination 10.0.2.2:8092; '
-         'iptables -t nat -A POSTROUTING -j MASQUERADE'))
-comprobar(ver('Conectado', 30), 'conecta solo cuando aparece el ESP32')
+# 2. En el WiFi del colegio: la IP la dice el hosting, y después la recuerda
+sh('iptables -t nat -A POSTROUTING -j MASQUERADE')
+desviar(IP_COLEGIO)
+urllib.request.urlopen('http://127.0.0.1:8093/aula/ip.php', urllib.parse.urlencode({'token': TOKEN, 'ip': IP_COLEGIO}).encode())
+comprobar(ver('Conectado', 60), 'en el WiFi del colegio conecta con la IP que da el hosting')
+hosting.terminate()
+abrir()
+comprobar(ver('Conectado', 30), 'sin el hosting, conecta con la última IP que funcionó')
+desviar(IP_COLEGIO, False)
+abrir()
+comprobar(ver('Sin conexión', 60), 'si esa IP ya no responde, lo dice')
+
+# 3. Con el ESP32 simulado en su propia red
+desviar('192.168.4.1')
+comprobar(ver('Conectado', 60), 'conecta solo cuando aparece el ESP32')
 comprobar(ver('Apagadas'), 'muestra las luces apagadas')
 tocar('Encender')
 comprobar(ver('Encendidas'), 'enciende las luces')
@@ -130,7 +164,7 @@ comprobar(ver('quedó guardada', 20), 'aprende')
 tocar('Cerrar')
 comprobar(ver('Ventilador'), 'aparece el dispositivo nuevo')
 
-# 3. Tamaños
+# 4. Tamaños
 for ancho, alto in [(320, 640), (360, 740), (412, 915), (600, 960), (768, 1024), (1280, 800), (740, 360), (915, 412)]:
     tamano(ancho, alto)
     for seccion in ('Inicio', 'Dispositivos', 'Ajustes'):
@@ -145,7 +179,7 @@ for ancho, alto in [(320, 640), (360, 740), (412, 915), (600, 960), (768, 1024),
     sh('input keyevent 4')
     time.sleep(1)
 
-# 4. Letra del sistema agrandada
+# 5. Letra del sistema agrandada
 tamano(360, 740)
 sh('settings put system font_scale 1.5')
 time.sleep(3)

@@ -129,7 +129,7 @@ const esOn = a => /^(on|encender)$/i.test(a), esOff = a => /^(off|apagar)$/i.tes
 const nombreAccion = a => esOn(a) ? 'Encendido' : esOff(a) ? 'Apagado' : a || 'Sin nombre';
 // El ESP32 cuenta bytes: una letra con acento ocupa dos
 const entra = (t, max) => new TextEncoder().encode(t).length < max;
-const ERROR_RED = 'Conectá el celular a la red WiFi IR-UNIVERSAL.';
+const ERROR_RED = 'Conectate al WiFi del colegio o a la red IR-UNIVERSAL.';
 let conectado = null, aprendiendo = false, relojAviso = 0, cola = Promise.resolve();
 
 // El ESP32 atiende de a un pedido: van en fila
