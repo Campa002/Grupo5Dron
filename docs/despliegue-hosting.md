@@ -103,7 +103,7 @@ Solo se aceptan direcciones de red local: aunque se filtre el token, el link no 
 
 **Importante:** el link lleva a la IP local, así que funciona con el celular en el WiFi del colegio. Si la red aísla a los clientes, no va a abrir: ver N13 en la [guía de pruebas](guia-pruebas-en-clase.md).
 
-Para el QR de la carcasa, abrí `https://40.160.138.65/descargas/`: está en "Aula sin instalar nada". El QR lleva la IP del servidor adentro: si cambia, hay que reimprimirlo.
+Para el QR de la carcasa, usá cualquier generador de QR con `https://40.160.138.65/aula/` (la página de descargas ya no lo muestra). El QR lleva la IP del servidor adentro: si cambia, hay que reimprimirlo.
 
 El certificado de la IP dura unos 6 días y se renueva solo con un cron del servidor. Si se vence, el ESP32 no puede avisar y la app no puede preguntar: queda la última IP, `grupo5aula.local` o IR-UNIVERSAL.
 

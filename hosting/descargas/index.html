@@ -26,13 +26,6 @@
     <a class="boton principal" href="grupo5-aula.apk" download>Descargar app del aula</a>
     <div class="qr" data-qr="grupo5-aula.apk" role="img" aria-label="C&oacute;digo QR para descargar la app del aula"></div>
   </section>
-  <section class="tarjeta">
-    <h2>Aula sin instalar nada</h2>
-    <p class="suave">Entr&aacute; desde el navegador, conectado al WiFi del colegio. Este QR va pegado en la carcasa.</p>
-    <a class="boton" href="../aula/">Entrar al aula</a>
-    <div class="qr" data-qr="../aula/" role="img" aria-label="C&oacute;digo QR para entrar al aula"></div>
-    <p class="suave nota" id="link-aula"></p>
-  </section>
 </div>
 </main>
 <script src="qrcode.js"></script>
@@ -44,7 +37,6 @@ for (const caja of document.querySelectorAll('[data-qr]')) {
   qr.make();
   caja.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
 }
-document.getElementById('link-aula').textContent = new URL('../aula/', location.href).href;
 </script>
 </body>
 </html>
