@@ -7,11 +7,18 @@
 #   sketch_nov17a.ino.bin   el programa (0x10000)
 #   littlefs.bin            los archivos de la web (0x1A0000): se puede subir solo, sin tocar las señales aprendidas
 #   esp32-completo.bin      todo junto (0x0). BORRA las señales aprendidas: es para la primera vez
+# El programa lleva adentro las claves de secrets.h: los .bin no se comparten (el CI publica solo littlefs.bin).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SKETCH=aula/firmware-esp32/sketch_nov17a
 SALIDA=dist/esp32
+# Sin secrets.h (el CI) se usa el de ejemplo: sirve para comprobar que compila, no para instalar
+if [ ! -f "$SKETCH/secrets.h" ]; then
+  echo "AVISO: falta $SKETCH/secrets.h: se compila con las claves de ejemplo"
+  cp "$SKETCH/secrets.example.h" "$SKETCH/secrets.h"
+  trap 'rm -f "$SKETCH/secrets.h"' EXIT
+fi
 node scripts/armar-web-esp32.js
 rm -rf "$SALIDA"; mkdir -p "$SALIDA"
 arduino-cli compile -b esp32:esp32:esp32 --warnings default --output-dir "$SALIDA" "$SKETCH"

@@ -271,14 +271,15 @@ jobs:
           node-version: 20
           package-manager-cache: false
 
-      - name: 4. Compilar y armar la imagen con los archivos de la web
+      - name: 4. Compilar (con secrets.example.h) y armar la imagen con los archivos de la web
         run: bash scripts/armar-esp32.sh
 
-      - name: 5. Publicar el firmware
+      # El programa no se publica: acá se compila con las claves de ejemplo. Se instala desde Arduino IDE con secrets.h
+      - name: 5. Publicar los archivos de la web del ESP32
         uses: actions/upload-artifact@v7
         with:
           name: Grupo5Aula-esp32
-          path: dist/esp32
+          path: dist/esp32/littlefs.bin
           retention-days: 14
 
   # Al mergear a main: los APK y el firmware quedan en Releases (es lo que abre el QR de la portada del ESP32).
@@ -303,6 +304,6 @@ jobs:
           mkdir salida
           cp artefactos/Grupo5Dron-app-debug/app-debug.apk salida/grupo5-dron.apk
           cp artefactos/Grupo5Aula-app-debug/app-debug.apk salida/grupo5-aula.apk
-          cp artefactos/Grupo5Aula-esp32/esp32-completo.bin salida/
+          cp artefactos/Grupo5Aula-esp32/littlefs.bin salida/esp32-archivos.bin
           gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y firmware del ESP32."
+            --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y archivos de la web del ESP32."

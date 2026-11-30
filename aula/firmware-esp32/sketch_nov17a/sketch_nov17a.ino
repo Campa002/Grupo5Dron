@@ -18,6 +18,11 @@
 #include <LittleFS.h>
 #include "pagina_aula.h"
 
+#if !__has_include("secrets.h")
+#error "Falta secrets.h: copia secrets.example.h como secrets.h y completalo (ver el README del firmware)."
+#endif
+#include "secrets.h"
+
 // ---------- Pines del circuito soldado ----------
 #define IR_RECEIVE_PIN 15   // receptor KY-022
 #define IR_SEND_PIN 18      // emisor: base del BC337 (2 LED IR)
@@ -26,11 +31,12 @@
 #define RELE_PRENDIDO LOW
 #define RELE_APAGADO (RELE_PRENDIDO == LOW ? HIGH : LOW)
 
-// ---------- Red WiFi que crea el ESP32 ----------
-// Para cambiarla: editar estas dos líneas y volver a subir el sketch. La contraseña tiene que tener 8 letras o más.
-// La app busca esta red por el nombre solo en los textos: si lo cambiás, cambialo también ahí (RED_AULA en Esp32Api.kt).
+// ---------- Redes WiFi ----------
+// La red propia. Si cambiás el nombre, cambialo también en la app (RED_AULA en Esp32Api.kt) y en pagina_aula.h.
+// Las contraseñas y el WiFi del colegio van en secrets.h.
 const char* ssid = "IR-UNIVERSAL";
-const char* password = "IRUniversal26";
+static_assert(sizeof(AULA_CLAVE) >= 9 && sizeof(AULA_CLAVE) <= 64, "AULA_CLAVE tiene que tener de 8 a 63 letras.");
+#define REINTENTO_COLEGIO_MS 60000UL
 #define MAX_CELULARES 4     // conexiones WiFi a la vez
 
 #define MAX_SIGNALS 20
@@ -1010,6 +1016,56 @@ void setupWebServer() {
 }
 
 // ==========================================
+// REDES: IR-UNIVERSAL siempre, y el WiFi del colegio cuando se puede
+// ==========================================
+
+unsigned long ultimoIntento = 0;
+
+// Buscar una red ocupa la radio un par de segundos y los celulares de IR-UNIVERSAL lo notan: por eso la
+// reconexión automática va apagada y se prueba una vez por minuto. Las dos redes comparten radio: al
+// conectarse al colegio, IR-UNIVERSAL pasa al canal de esa red.
+void conectarColegio() {
+  ultimoIntento = millis();
+  WiFi.begin(COLEGIO_WIFI, COLEGIO_CLAVE);
+}
+
+void iniciarRedes() {
+  WiFi.persistent(false); // las claves no quedan copiadas en la memoria
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
+    Serial.print("WiFi del colegio: conectado, IP ");
+    Serial.println(WiFi.localIP());
+  }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+
+  bool conColegio = strlen(COLEGIO_WIFI) > 0;
+  WiFi.mode(conColegio ? WIFI_AP_STA : WIFI_AP);
+  WiFi.setSleep(false);
+
+  if (WiFi.softAP(ssid, AULA_CLAVE, 1, 0, MAX_CELULARES)) {
+    Serial.println("
+Wi-Fi iniciado correctamente.");
+
+    Serial.print("Red: ");
+    Serial.println(ssid);
+
+    Serial.print("IP del ESP32: ");
+    Serial.println(WiFi.softAPIP());
+  } else {
+    Serial.println("Error al iniciar Wi-Fi.");
+  }
+
+  if (conColegio) {
+    WiFi.setAutoReconnect(false);
+    conectarColegio();
+  }
+}
+
+// WiFi.begin() vuelve enseguida: si el colegio no está, lo demás sigue andando
+void cuidarRedes() {
+  if (strlen(COLEGIO_WIFI) == 0 || learningMode || WiFi.status() == WL_CONNECTED) return;
+  if (millis() - ultimoIntento > REINTENTO_COLEGIO_MS) conectarColegio();
+}
+
+// ==========================================
 // SETUP
 // ==========================================
 
@@ -1040,22 +1096,7 @@ void setup() {
 
   IrSender.begin(IR_SEND_PIN);
 
-  // Crear red Wi-Fi propia
-  WiFi.mode(WIFI_AP);
-
-  bool wifiOK = WiFi.softAP(ssid, password, 1, 0, MAX_CELULARES);
-
-  if (wifiOK) {
-    Serial.println("\nWi-Fi iniciado correctamente.");
-
-    Serial.print("Red: ");
-    Serial.println(ssid);
-
-    Serial.print("IP del ESP32: ");
-    Serial.println(WiFi.softAPIP());
-  } else {
-    Serial.println("Error al iniciar Wi-Fi.");
-  }
+  iniciarRedes();
 
   // Iniciar servidor HTTP
   setupWebServer();
@@ -1078,6 +1119,8 @@ void loop() {
 
   // Atender solicitudes HTTP
   server.atender();
+
+  cuidarRedes();
 
   // Procesar comandos Serial
   if (Serial.available()) {

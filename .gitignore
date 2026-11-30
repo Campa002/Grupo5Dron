@@ -58,3 +58,4 @@ aula/app-android/.idea/
 aula/app-android/local.properties
 aula/firmware-esp32/**/build/
 aula/firmware-esp32/**/data/
+aula/firmware-esp32/**/secrets.h
