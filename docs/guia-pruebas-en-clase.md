@@ -12,7 +12,7 @@ Si algo falla, no te trabes: anotá, copiá los datos que dice la sección "Qué
 
 1. Entrá al [PR 8](https://github.com/Campa002/Grupo5Dron/pull/8) → **Checks** → la última corrida verde (cuando esté en `main`: [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest)).
 2. En **Artifacts**, bajá los tres: `Grupo5Dron-app-debug`, `Grupo5Aula-app-debug` y `Grupo5Aula-esp32`.
-3. Cada uno es un `.zip` con un `.apk` adentro. Pasalos al celular.
+3. Los dos primeros son un `.zip` con un `.apk` adentro: pasalos al celular. El tercero trae `littlefs.bin`, para el ESP32.
 
 ### 0.2 Instalar en el celular
 
@@ -121,8 +121,8 @@ Todo con el ESP32 alimentado por USB. **Sin 220 V conectado al relé.**
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ### N8. Sin la red
-- **Hacer:** salí de IR-UNIVERSAL con la app abierta.
-- **Debería:** "Conectá el celular a la red WiFi IR-UNIVERSAL." y Reintentar.
+- **Hacer:** apagá el WiFi del celular con la app abierta.
+- **Debería:** "Conectate al WiFi del colegio o a la red IR-UNIVERSAL." y Reintentar.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ### N9. Alimentación por el cargador
@@ -131,9 +131,33 @@ Todo con el ESP32 alimentado por USB. **Sin 220 V conectado al relé.**
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Cargador (A): ____ — Qué pasó: ____________________
 
 ### N10. Portada y web del dron desde el ESP32
-- **Hacer:** en el navegador, `http://192.168.4.1/`. Entrá al aula, volvé, entrá al dron y volá el simulador. Escaneá el QR con otro celular con internet.
-- **Debería:** la primera vez el dron tarda unos segundos en cargar; después es más rápido. No aparecen Seguir persona ni Seguir objeto. El QR abre las descargas (da 404 hasta que la rama esté en `main`).
+- **Hacer:** en el navegador, `http://192.168.4.1/`. Entrá al aula, volvé, entrá al dron y volá el simulador. Tocá **Descargar app** con un celular con internet (en el WiFi del colegio).
+- **Debería:** la primera vez el dron tarda unos segundos en cargar; después es más rápido. No aparecen Seguir persona ni Seguir objeto. Se abre la página de descargas del hosting.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — ¿Cuánto tardó la primera vez? ____ s — Qué pasó: ____________________
+
+### N11. Las dos redes a la vez
+- **Hacer:** con `secrets.h` completo, mirá el monitor serie al arrancar. Conectá un celular a IR-UNIVERSAL y otro al WiFi del colegio.
+- **Debería:** "Wi-Fi iniciado correctamente", "WiFi del colegio: conectado, IP ..." y "Aviso de la IP al hosting: listo (200)". Los dos celulares manejan las luces.
+- **Hacer después:** dejá al ESP32 sin el WiFi del colegio (por ejemplo, con la clave mal en `secrets.h`) y usá IR-UNIVERSAL cinco minutos.
+- **Debería:** IR-UNIVERSAL sigue andando; como mucho, un corte de un par de segundos por minuto. Al volver el colegio, se conecta solo en uno o dos minutos.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — IP: ____________ — Si el aviso falló, el número: ____ — Qué pasó: ____________________
+
+### N12. En el WiFi del colegio
+- **Hacer:** en un celular en ese WiFi: (1) escaneá el QR de la carcasa; (2) abrí la app del aula; (3) probá `http://grupo5aula.local/aula/`; (4) apagá y prendé el ESP32 y repetí.
+- **Debería:** 1, 2 y 4 llegan al aula sin escribir ninguna dirección. El 3 puede no andar: es un extra. Con el ESP32 desenchufado más de 30 minutos, el QR dice "El equipo del aula no está conectado".
+- **Resultado:** QR ☐ sí ☐ no — App ☐ sí ☐ no — .local ☐ sí ☐ no — Qué pasó: ____________________
+
+### N13. ¿El WiFi del colegio aísla a los celulares?
+Algunas redes no dejan que los dispositivos se vean entre sí. Desde el código no se puede saber.
+- **Hacer:** si N11 dio "conectado" y "listo" pero N12 no abre, con una notebook en **el mismo WiFi** corré `ping IP-DEL-ESP32` y `curl http://IP-DEL-ESP32/status`. Antes, fijate que la notebook tenga una IP parecida (`ipconfig`).
+- **Si contesta** `IR UNIVERSAL OK`: no aísla. Revisá los datos móviles del celular o la IP que da `https://NUESTRO-HOSTING/aula/ip.php`.
+- **Si no contesta ninguno:** la red aísla a los clientes (o separa los WiFi en redes distintas). Anda el resto, pero en ese WiFi no se llega al ESP32: **se usa IR-UNIVERSAL**. La única solución es que quien administra el WiFi lo permita para el ESP32.
+- **Resultado:** ☐ No aísla ☐ Aísla — Qué pasó: ____________________
+
+### N14. Descargas
+- **Hacer:** después del merge, en un celular con datos móviles abrí `https://NUESTRO-HOSTING/descargas/` y bajá los dos APK (uno con el botón y otro con el QR).
+- **Debería:** se instalan encima de los anteriores, sin desinstalar (si está cargada la firma fija).
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ---
 
@@ -153,6 +177,11 @@ Todo con el ESP32 alimentado por USB. **Sin 220 V conectado al relé.**
   - la tarjeta de Estado pasa de "Buscando objetivo..." (naranja) a "Confirmando: Persona (n/8)" y a "Siguiendo: Persona" (verde);
   - arriba a la derecha del video, la cantidad de FPS.
 - Anotá los FPS: ______ y cuánto tarda en pasar a "Siguiendo": ______ s
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### C2b. Lo guardado
+- **Hacer:** después de C2, cerrá la app del todo (sacala de las recientes) y abrila: entrá a la cabina y bajá hasta Historial de detección. Tocá **Limpiar**, cerrala y volvé a abrir.
+- **Debería:** la primera vez está lo de antes, con fecha y hora; después de Limpiar, no vuelve. La velocidad arranca en Lenta y la inclinación apagada.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ### C3. Diagnóstico (sobre todo si queda en "Buscando")

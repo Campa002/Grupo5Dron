@@ -1,16 +1,21 @@
 # Manual de usuario: aula
 
-Maneja las luces, el proyector, el aire y otros equipos del aula desde el celular o la computadora. No usa internet ni cuenta.
+Maneja las luces, el proyector, el aire y otros equipos del aula desde el celular o la computadora, sin cuenta.
 
 ## Conectarse
 
-1. En el WiFi del celular, elegí **IR-UNIVERSAL** y poné la contraseña (te la da quien instaló el equipo).
-2. Si el celular avisa que la red no tiene internet, elegí **seguir conectado**.
-3. Entrá de una de estas dos formas, que hacen lo mismo:
-   - **App "Grupo 5 Aula"** (Android).
-   - **Navegador:** `http://192.168.4.1`, en cualquier celular o computadora. Si no abre, apagá los datos móviles.
+Con el celular en el **WiFi del colegio** o en la red **IR-UNIVERSAL** (la contraseña te la da quien instaló el equipo):
 
-Si dice "Conectá el celular a la red WiFi IR-UNIVERSAL.", revisá el WiFi y tocá **Reintentar**.
+- **App "Grupo 5 Aula"** (Android): encuentra sola el equipo en cualquiera de las dos redes. Se baja de la página de descargas, con internet.
+- **Navegador, en el WiFi del colegio:** escaneá el QR de la carcasa. También podés probar `http://grupo5aula.local/aula/`, pero no anda en todos los celulares.
+- **Navegador, en IR-UNIVERSAL:** `http://192.168.4.1/aula/`. Si no abre, apagá los datos móviles. Si el celular avisa que no tiene internet, elegí **seguir conectado**.
+
+| Dice | Hacé |
+|---|---|
+| "Conectate al WiFi del colegio o a la red IR-UNIVERSAL" | Revisá el WiFi y tocá **Reintentar**. Si en el WiFi del colegio no anda, pasá a IR-UNIVERSAL |
+| "El equipo del aula no está conectado" | Fijate que esté enchufado. Mientras tanto, usá IR-UNIVERSAL |
+
+La primera vez que se conecta en una red nueva, la app puede tardar unos segundos en encontrarlo.
 
 ## Luces
 
@@ -33,7 +38,7 @@ Con el aire, el control manda todo junto (temperatura y modo): aprendé el encen
 - **Aprender encendido** o **apagado** de nuevo reemplaza la señal anterior.
 - **Renombrar**, **Borrar** una señal o **Borrar dispositivo**.
 
-Las señales se guardan en el equipo del aula: se ven desde cualquier celular y no se pierden al desenchufarlo. Entran hasta 20.
+Las señales se guardan en el equipo del aula: se ven desde cualquier celular y no se pierden al desenchufarlo ni al cerrar la app. Entran hasta 20.
 
 ## Si algo no anda
 

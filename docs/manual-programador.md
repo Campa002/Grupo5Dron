@@ -28,7 +28,7 @@
 | `js/dron-video.js` | Decodificador H.264 |
 | `js/dron-caras.js` | BlazeFace: anclas, decodificación y NMS (puros) y detección |
 | `js/dron-seguimiento.js` | Tubería del seguimiento: visión, candidatos (cara/cuerpo), `Selector` con reglas de RAC, `Seguidor`, `Controlador`, `decidirSeguimiento`, límites del seguimiento en vuelo (`LIMITES_CONTROL_REAL`), diagnóstico |
-| `js/dron-seguimiento-ui.js` | Tarjetas estilo RAC (estado, confianza, historial, diagnóstico) |
+| `js/dron-seguimiento-ui.js` | Tarjetas estilo RAC (estado, confianza, historial guardado, diagnóstico) |
 | `js/dron-objetos.js` | Mis objetos: huellas con MobileNet e IndexedDB |
 | `js/config-dron.js` | Perfiles fijos, modo técnico, ajustes (la pantalla Config. Dron solo aparece con el modo técnico) |
 | `pages/*.php` | Vistas parciales (HTML sin PHP: en el APK se copian tal cual) |
@@ -38,7 +38,7 @@
 
 | Archivo | Qué hace |
 | :--- | :--- |
-| `Esp32Api.kt` | Pedidos HTTP de a uno por vez, abiertos sobre el WiFi (la red no tiene internet y, con los datos móviles prendidos, Android los mandaría por ahí); modelos y validación de nombres |
+| `Esp32Api.kt` | Busca al ESP32 (red propia, última IP, la que dice el hosting, `grupo5aula.local`; solo direcciones de red local) y hace los pedidos HTTP de a uno por vez, abiertos sobre el WiFi (la red no tiene internet y, con los datos móviles prendidos, Android los mandaría por ahí); modelos y validación de nombres |
 | `EstadoAula.kt` | Lo que se muestra y las órdenes: luces, transmitir, aprender, renombrar, borrar |
 | `Pantallas.kt` | Compose: Inicio, Dispositivos, detalle y Ajustes. Columnas según el ancho; barra al costado desde 600 dp |
 | `ui/theme/` | Colores (los del dron), letra y tema oscuro fijo |
@@ -47,12 +47,21 @@
 
 | Archivo | Qué hace |
 | :--- | :--- |
-| `sketch_nov17a.ino` | Red WiFi, servidor, relé, IR (aprender y transmitir) y archivos |
+| `sketch_nov17a.ino` | Redes WiFi, aviso de la IP al hosting, servidor, relé, IR (aprender y transmitir) y archivos |
 | `pagina_aula.h` | La web del aula, adentro del programa |
+| `secrets.h` | Claves (no va al repo; se copia de `secrets.example.h`) |
 | `partitions.csv` | Reparto de los 4 MB |
 | `data/` | Archivos para LittleFS (los genera `scripts/armar-web-esp32.js`; no van al repo) |
 
 `aula/portada/index.html` es la portada. Endpoints: [api.md](api.md). Cómo subirlo: [despliegue-hosting.md](despliegue-hosting.md).
+
+### Hosting (`hosting/`)
+
+| Archivo | Qué hace |
+| :--- | :--- |
+| `aula/ip.php`, `comun.php` | El ESP32 avisa su IP (con token) y la app la consulta |
+| `aula/index.php` | Redirige a la web del aula en la IP actual, o avisa que no está conectado |
+| `descargas/` | Página de los APK y los QR (`qrcode.js` es qrcode-generator 1.4.4, licencia MIT) |
 
 ### Lo que quedó de PHP
 
@@ -111,7 +120,7 @@ Las partes puras (`Selector`, `Seguidor`, `Controlador`, `combinarPersonas`, `co
 | Compilar APK Debug del dron | `build-apk.js dron`, Capacitor, copia y registra el plugin `DronNative`, permisos, Gradle; artefacto `Grupo5Dron-app-debug` |
 | Compilar APK Debug del aula | Pruebas y APK con Gradle (`aula/app-android`); artefacto `Grupo5Aula-app-debug` |
 | Compilar firmware y archivos del ESP32 | `scripts/armar-esp32.sh`: programa, LittleFS e imagen completa; artefacto `Grupo5Aula-esp32` |
-| Publicar en Releases | Solo al mergear a `main`: los dos APK y `esp32-completo.bin` |
+| Publicar en Releases | Solo al mergear a `main`: los dos APK y los archivos de la web del ESP32; los APK también van al hosting (`scripts/subir-apk.sh`) |
 | App del aula en un emulador (`capturas-aula.yml`) | La app contra el ESP32 simulado en 8 tamaños; artefacto `capturas-app-aula` |
 
 Firma: si existe el secreto `DEBUG_KEYSTORE_BASE64`, los dos APK salen firmados con esa clave (se instalan encima de la versión anterior); si no, con una clave nueva en cada build.
@@ -127,7 +136,7 @@ python scripts/check_js.py && python scripts/check_refs.py
 ```
 
 ```bash
-node scripts/armar-web-esp32.js && node --test aula/pruebas/esp32-simulado.test.js
+node scripts/armar-web-esp32.js && node --test aula/pruebas/esp32-simulado.test.js aula/pruebas/hosting.test.js
 ```
 
 Para la cabina sin dron: perfil "Simulador", o en Playwright un `window.Capacitor.Plugins.DronNative` falso que respete el contrato (`enviarComando`, `enviarSinRespuesta`, `iniciarEscucha`, `addListener`…). Para el aula: `node aula/pruebas/esp32-simulado.js` y `http://localhost:8092`.

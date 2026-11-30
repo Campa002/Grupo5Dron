@@ -1089,8 +1089,7 @@ void iniciarRedes() {
   WiFi.setSleep(false);
 
   if (WiFi.softAP(ssid, AULA_CLAVE, 1, 0, MAX_CELULARES)) {
-    Serial.println("
-Wi-Fi iniciado correctamente.");
+    Serial.println("\nWi-Fi iniciado correctamente.");
 
     Serial.print("Red: ");
     Serial.println(ssid);

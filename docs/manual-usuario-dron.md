@@ -100,7 +100,8 @@ Los primeros segundos después de tocar Seguir dice "Preparando para seguir...".
   - "Siguiendo: Persona" (verde);
   - "Objetivo perdido" (rojo).
 - **Análisis de confianza** (solo mientras sigue): barras con el porcentaje del objetivo y de los candidatos más fuertes.
-- **Historial de detección** (solo mientras sigue): cuándo empezó a seguir y cuándo lo perdió (los últimos 20). **Limpiar** lo vacía.
+- **Historial de detección:** cuándo empezó a seguir y cuándo lo perdió, con fecha, hora y porcentaje (los últimos 50). Queda guardado en el teléfono: al volver a abrir la app sigue ahí. **Limpiar** lo borra.
+- **Qué recuerda la app al cerrarla:** el historial, los objetos propios, el último objeto elegido en la lista (solo queda marcado), cómo dejaste los controles sobre el video y los ajustes del modo técnico. **Qué no:** la velocidad (siempre arranca en Lenta), la inclinación y el seguimiento (siempre arrancan apagados), por seguridad.
 - El comando exacto (rc) se ve solo en el modo técnico.
 - **Diagnosticar** (modo técnico): si queda siempre "Buscando", revisa la imagen, la placa de video, el detector con una foto de prueba y lo que ve, y dice qué falla. **Copiar diagnóstico** lo copia.
 - **Seguimiento con la cámara del celular** (modo técnico): la misma pantalla, pero con la cámara del celular y sin dron; nunca le manda nada al dron.

@@ -2,7 +2,7 @@
 
 La columna **Resultado** se completa en clase (la guía paso a paso está en [guia-pruebas-en-clase.md](guia-pruebas-en-clase.md), con los mismos códigos). La columna **Antes de la clase** dice qué ya se verificó sin el hardware real.
 
-Referencias: **Auto** = pruebas automáticas (`node --test`, 108 pruebas, también en el CI). **Navegador** = Playwright con Chromium. **Mock** = Tello simulado (plugin falso que respeta el contrato). **Edge + mock** = la cabina en Edge con el Tello simulado y la foto de prueba dibujada en el video. **ESP32 simulado** = servidor de prueba con los mismos endpoints. **Emulador** = Android 14 en el CI. **OpenSCAD** = modelo 3D.
+Referencias: **Auto** = pruebas automáticas (`node --test`, 113 pruebas, también en el CI). **Navegador** = Playwright con Chromium. **Mock** = Tello simulado (plugin falso que respeta el contrato). **Edge + mock** = la cabina en Edge con el Tello simulado y la foto de prueba dibujada en el video. **ESP32 simulado** = servidor de prueba con los mismos endpoints. **Emulador** = Android 14 en el CI. **OpenSCAD** = modelo 3D.
 
 ## ESP32 del aula, web y app
 
@@ -19,6 +19,10 @@ Referencias: **Auto** = pruebas automáticas (`node --test`, 108 pruebas, tambi�
 | N8 | Sin la red | Mensaje claro y Reintentar | Navegador y emulador | |
 | N9 | Alimentado por el cargador | No se reinicia con relé + LEDs + WiFi | — | |
 | N10 | Portada y web del dron desde el ESP32 | Cargan en pocos segundos; el simulador vuela | Navegador + ESP32 simulado (6 tamaños) | |
+| N11 | Las dos redes a la vez | IR-UNIVERSAL anda siempre; el colegio se reconecta solo | Compila en el CI | |
+| N12 | WiFi del colegio: QR, app y .local | Llegan al aula sin escribir la dirección | PHP + ESP32 simulado (`hosting.test.js`) y emulador | |
+| N13 | Aislamiento de clientes | Se sabe si aísla; si aísla, IR-UNIVERSAL | — | |
+| N14 | Descargas | Los APK se bajan e instalan encima | Navegador (6 tamaños, QR leídos); subida contra un FTPS local | |
 | — | App en 8 tamaños y con letra grande | Nada fuera de la pantalla; se usa todo | Emulador en el CI | |
 | — | Web del aula de 320 a 1920 px | Sin scroll horizontal, botones de 44 px | Navegador (13 tamaños) | |
 | H1-H2 | Lámpara con 220 V (con el profe) | Prende y apaga; apagada al desenchufar | — | |
@@ -32,6 +36,7 @@ Referencias: **Auto** = pruebas automáticas (`node --test`, 108 pruebas, tambi�
 | C3 | Diagnóstico | Lista y conclusión en palabras | Navegador: todo verde salvo velocidad (sin GPU) | |
 | C4 | De espaldas | Pasa al cuerpo sin perderlo | Auto (cambio de cara a cuerpo) | |
 | C5 | Perder el objetivo | "Objetivo perdido", rc 0 0 0 0, historial | Auto + navegador | |
+| C2b | Historial y último objeto guardados | Siguen al reabrir; Limpiar los borra | Auto + navegador (cerrando y reabriendo) | |
 | C6 | Tocar un recuadro | Elige ese y vuelve a confirmar | Auto | |
 | C7 | Inclinación | Cambian los números | Auto (eventos simulados) | |
 | — | Pantallas a 360, 390 y 412 px, vertical y horizontal | Sin scroll horizontal, botones de 44 px o más | Navegador | |
