@@ -56,6 +56,7 @@ function crear({ msAprender = 1500, senales = [] } = {}) {
 
     const rutas = {
         'GET /aula/': () => [200, paginaAula(), 'text/html; charset=utf-8'],
+        'GET /descargas': () => [302, '', 'text/plain', { Location: 'https://hosting.invalid/descargas/' }],
         'GET /status': () => [200, 'IR UNIVERSAL OK', 'text/plain'],
         'GET /luces': () => [200, { estado: luces }],
         'POST /luces': a => {
@@ -108,9 +109,9 @@ function crear({ msAprender = 1500, senales = [] } = {}) {
                 return res.end(a.datos);
             }
             const f = rutas[`${req.method} ${url}`] || (req.method === 'GET' && url === '/' && rutas['GET /aula/']);
-            const [codigo, datos, tipo] = f ? f(Object.fromEntries(new URLSearchParams(cuerpo)))
+            const [codigo, datos, tipo, extra] = f ? f(Object.fromEntries(new URLSearchParams(cuerpo)))
                 : [404, { success: false, message: 'Esa dirección no existe.' }];
-            res.writeHead(codigo, { 'Content-Type': tipo || 'application/json; charset=utf-8', Connection: 'close' });
+            res.writeHead(codigo, { 'Content-Type': tipo || 'application/json; charset=utf-8', Connection: 'close', ...extra });
             res.end(typeof datos === 'string' ? datos : JSON.stringify(datos));
         });
     });

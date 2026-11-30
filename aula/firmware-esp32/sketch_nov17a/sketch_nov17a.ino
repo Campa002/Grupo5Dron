@@ -747,6 +747,12 @@ void setupWebServer() {
     if (!servirArchivo("/")) paginaAula();
   });
 
+  // Las apps se bajan del hosting, no de acá
+  server.on("/descargas", HTTP_GET, []() {
+    server.sendHeader("Location", HOSTING_URL "/descargas/");
+    server.send(302, "text/plain", "");
+  });
+
   // Sin la barra del final no andarían las rutas relativas de cada web
   for (const char* web : {"/aula", "/dron"}) {
     server.on(web, HTTP_GET, [web]() {

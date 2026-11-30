@@ -36,6 +36,8 @@ button{min-height:2.75rem;padding:.375rem .875rem;border:1px solid #475569;borde
 button:hover{background:#1e293b}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--celeste);outline-offset:2px}
 button:disabled{color:#8391a7;border-color:#3e4c63;cursor:default;background:transparent}
+.boton{display:inline-flex;align-items:center;min-height:2.75rem;padding:.375rem .875rem;border:1px solid;border-radius:.375rem;text-decoration:none}
+.boton:focus-visible{outline:2px solid var(--celeste);outline-offset:2px}
 .principal{background:var(--azul);border-color:var(--azul);color:#fff}
 .principal:hover{background:#1d4ed8}
 .principal:disabled{background:#1e3a7a;border-color:#1e3a7a;color:#b6c4de}
@@ -87,6 +89,11 @@ input[type=text]{width:100%;min-height:2.75rem;padding:.375rem .75rem;border:1px
   </div>
   <p class="suave" id="vacio" hidden style="margin-top:1rem">Todav&iacute;a no hay dispositivos. Toc&aacute; Agregar dispositivo y ense&ntilde;ale los botones de su control.</p>
   <div class="lista" id="lista"></div>
+</section>
+<section>
+  <p class="etiqueta">App para Android</p>
+  <p class="suave" style="margin-bottom:.75rem">Para descargarla hace falta internet: el WiFi del colegio tiene; IR-UNIVERSAL no.</p>
+  <a class="azul boton" href="/descargas">Descargar app</a>
 </section>
 </main>
 

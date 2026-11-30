@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:#0b1220;color:#e2e8f0;font:1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:70rem;margin:0 auto;padding:1.5rem 1rem 3rem}
-h1,h2,p,ol{margin:0}
+h1,h2,p{margin:0}
 h1{font-size:1.5rem;text-transform:uppercase}
 h2{font-size:1.125rem;text-transform:uppercase;margin-bottom:.5rem}
 .etiqueta{font-size:.75rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#93c5fd;margin-bottom:.25rem}
@@ -24,11 +24,6 @@ h2{font-size:1.125rem;text-transform:uppercase;margin-bottom:.5rem}
 .boton.principal{background:#2563eb;color:#fff}
 .boton.principal:hover{background:#1d4ed8}
 .boton:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-.descarga{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));align-items:center}
-.descarga svg{width:100%;max-width:13rem;height:auto;border-radius:.375rem;display:block}
-ol{padding-left:1.25rem}
-li{margin-bottom:.5rem}
-.direccion{overflow-wrap:anywhere;color:#93c5fd}
 </style>
 </head>
 <body>
@@ -50,15 +45,8 @@ li{margin-bottom:.5rem}
 <section class="tarjeta">
   <p class="etiqueta">Apps para Android</p>
   <h2>Instalar en el celular</h2>
-  <div class="descarga">
-    <ol>
-      <li>Esta red no tiene internet: pas&aacute; a los datos m&oacute;viles o a otro WiFi.</li>
-      <li>Escane&aacute; el c&oacute;digo o entr&aacute; a <span class="direccion">github.com/Campa002/Grupo5Dron/releases/latest</span></li>
-      <li>Baj&aacute; <b>grupo5-aula.apk</b> o <b>grupo5-dron.apk</b> y abrilo.</li>
-      <li>Si Android pregunta, permit&iacute; instalar apps de esa fuente.</li>
-    </ol>
-    <svg role="img" aria-label="Código QR de la página de descarga" viewBox="0 0 39 39" class="segno"><path fill="#fff" d="M0 0h39v39h-39z"/><path class="qrline" stroke="#000" d="M3 3.5h7m1 0h1m3 0h1m1 0h1m1 0h1m1 0h4m1 0h1m2 0h7m-33 1h1m5 0h1m1 0h1m1 0h3m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m5 0h1m-33 1h1m1 0h3m1 0h1m2 0h2m2 0h3m2 0h2m4 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m1 0h3m4 0h1m1 0h1m2 0h1m1 0h1m3 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m3 0h2m4 0h1m1 0h2m4 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m5 0h1m5 0h1m2 0h2m1 0h5m1 0h1m1 0h1m5 0h1m-33 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-25 1h2m1 0h1m2 0h5m4 0h1m-24 1h1m1 0h2m1 0h3m1 0h1m1 0h1m2 0h6m1 0h2m1 0h1m1 0h1m2 0h1m1 0h2m-33 1h2m3 0h1m6 0h5m2 0h3m1 0h1m2 0h2m1 0h4m-33 1h1m1 0h1m1 0h1m1 0h2m1 0h2m1 0h2m2 0h3m3 0h2m1 0h1m1 0h3m2 0h1m-33 1h2m1 0h1m1 0h1m2 0h5m2 0h1m10 0h2m1 0h1m2 0h1m-33 1h1m1 0h1m3 0h5m1 0h1m1 0h1m1 0h1m1 0h1m3 0h4m1 0h3m1 0h2m-33 1h2m1 0h1m1 0h1m1 0h2m1 0h1m1 0h3m2 0h1m1 0h1m1 0h2m1 0h2m5 0h1m-30 1h1m2 0h2m2 0h1m3 0h2m4 0h1m1 0h1m2 0h1m1 0h1m2 0h1m-30 1h1m2 0h3m1 0h4m1 0h2m1 0h1m2 0h1m1 0h2m3 0h2m1 0h3m-28 1h5m1 0h1m1 0h3m4 0h1m1 0h4m1 0h2m1 0h2m-25 1h1m1 0h1m2 0h1m1 0h1m2 0h2m2 0h2m1 0h5m1 0h2m1 0h2m-29 1h5m1 0h1m2 0h1m1 0h1m2 0h1m1 0h1m3 0h1m2 0h2m1 0h2m-32 1h1m1 0h1m1 0h1m3 0h1m1 0h1m1 0h2m1 0h1m1 0h1m1 0h1m2 0h3m3 0h1m3 0h1m-27 1h1m9 0h1m3 0h3m6 0h3m-32 1h1m1 0h1m1 0h2m2 0h2m1 0h1m2 0h3m1 0h4m1 0h1m2 0h1m2 0h2m1 0h1m-30 1h4m1 0h2m1 0h2m1 0h2m1 0h1m3 0h1m1 0h1m1 0h5m1 0h2m-32 1h1m2 0h1m4 0h1m3 0h1m1 0h1m2 0h2m4 0h1m1 0h2m1 0h1m1 0h2m-33 1h1m1 0h2m2 0h3m2 0h1m1 0h1m2 0h3m3 0h8m1 0h1m-24 1h3m3 0h2m2 0h4m2 0h1m3 0h2m1 0h1m-32 1h7m1 0h1m2 0h4m1 0h6m1 0h2m1 0h1m1 0h1m-29 1h1m5 0h1m1 0h1m4 0h3m1 0h2m1 0h5m3 0h4m-32 1h1m1 0h3m1 0h1m2 0h2m1 0h3m1 0h13m1 0h3m-33 1h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m2 0h1m3 0h4m3 0h1m4 0h1m-33 1h1m1 0h3m1 0h1m1 0h2m2 0h2m1 0h2m1 0h1m3 0h1m3 0h2m-28 1h1m5 0h1m2 0h1m3 0h2m2 0h1m4 0h7m3 0h1m-33 1h7m1 0h3m2 0h1m3 0h1m3 0h1m1 0h1m4 0h1m1 0h1"/></svg>
-  </div>
+  <p class="suave">Para descargar hace falta internet: el WiFi del colegio tiene; IR-UNIVERSAL no.</p>
+  <a class="boton" href="/descargas">Descargar app</a>
 </section>
 </main>
 </body>

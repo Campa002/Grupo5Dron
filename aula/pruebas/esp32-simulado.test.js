@@ -31,6 +31,17 @@ test('portada, aula y dron se sirven, y lo que no existe da 404', () => conServi
     assert.equal((await fetch(base + '/no-existe')).status, 404);
 }));
 
+test('Descargar app lleva al hosting, desde la portada y desde el aula', () => conServidor(async base => {
+    for (const ruta of ['/', '/aula/']) {
+        const html = await (await fetch(base + ruta)).text();
+        assert.match(html, /href="\/descargas"[^>]*>Descargar app/, ruta);
+        assert.ok(html.includes('hace falta internet') && !html.includes('github.com'), ruta);
+    }
+    const r = await fetch(base + '/descargas', { redirect: 'manual' });
+    assert.equal(r.status, 302);
+    assert.match(r.headers.get('location'), /\/descargas\/$/);
+}));
+
 test('todo lo que pide la web del dron está, y sin los modelos', () => conServidor(async base => {
     const html = await (await fetch(base + '/dron/')).text();
     const rutas = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map(m => m[1]);

@@ -285,7 +285,7 @@ jobs:
           path: dist/esp32/littlefs.bin
           retention-days: 14
 
-  # Al mergear a main: los APK y el firmware quedan en Releases (es lo que abre el QR de la portada del ESP32).
+  # Al mergear a main: los APK quedan en Releases y se suben al hosting (página de descargas), reemplazando los anteriores.
   publicar:
     name: Publicar en Releases
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -295,6 +295,9 @@ jobs:
       contents: write
 
     steps:
+      - name: 0. Checkout del código
+        uses: actions/checkout@v7
+
       - name: 1. Bajar los artefactos de este run
         uses: actions/download-artifact@v7
         with:
@@ -310,3 +313,11 @@ jobs:
           cp artefactos/Grupo5Aula-esp32/littlefs.bin salida/esp32-archivos.bin
           gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y archivos de la web del ESP32."
+
+      - name: 3. Subir los APK al hosting
+        env:
+          HOSTING_SUBIDA: ${{ secrets.HOSTING_SUBIDA }}
+          HOSTING_USUARIO: ${{ secrets.HOSTING_USUARIO }}
+          HOSTING_CLAVE: ${{ secrets.HOSTING_CLAVE }}
+          HOSTING_HUELLA: ${{ secrets.HOSTING_HUELLA }}
+        run: bash scripts/subir-apk.sh salida/grupo5-dron.apk salida/grupo5-aula.apk
