@@ -9,7 +9,7 @@
 // Contraseña de la red propia IR-UNIVERSAL: de 8 a 63 letras. No repitas la que estuvo en el repo.
 #define AULA_CLAVE "clave-de-ejemplo"
 
-// Hosting: dirección con https:// y sin barra al final. Vacía: el ESP32 no avisa su IP.
-#define HOSTING_URL "https://hosting.invalid"
-// El mismo que está en config.php del hosting: 32 o más letras y números, sin espacios ni símbolos.
+// Servidor: dirección con https:// y sin barra al final. Vacía: el ESP32 no avisa su IP.
+#define HOSTING_URL "https://40.160.138.65"
+// El ESP32_TOKEN del servidor: está en server/grupo5/.env.
 #define HOSTING_TOKEN "token-de-ejemplo"

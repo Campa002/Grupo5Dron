@@ -214,9 +214,8 @@ Gran parte del código lo generó otro agente con poca revisión. No asumas que 
 - **Redes:** AP + STA. `WiFi.setAutoReconnect(false)` y un intento por minuto (buscar la red corta a los celulares de IR-UNIVERSAL). Claves en `secrets.h` (ignorado); sin él no compila y `armar-esp32.sh` usa `secrets.example.h`. El CI publica solo `littlefs.bin`: el programa lleva las claves adentro.
 - **Encontrar al ESP32:** `tareaAvisarIp` (tarea aparte, HTTPS con `useBuiltinCACertBundle`) manda la IP a `hosting/aula/ip.php`; `hosting/aula/` redirige; vence a los 30 minutos; solo IP de red local. mDNS `grupo5aula.local`.
 - **App del aula:** `Esp32.buscar()` (en 192.168.4.x solo la propia; si no, última, hosting, .local y propia) y `/status` tiene que decir `IR UNIVERSAL OK`. La dirección del hosting es `hosting=` en `gradle.properties`. HTTP permitido en general (Android no acepta rangos): el filtro es `esIpLocal`. `targetSdk` 36: con 37 Android pide un permiso aparte para la red local. No hace falta guardar nada más: las señales viven en el ESP32.
-- **APK en el hosting:** `scripts/subir-apk.sh` en el job `publicar` (secretos `HOSTING_SUBIDA`, `HOSTING_USUARIO`, `HOSTING_CLAVE`, `HOSTING_HUELLA`). `/descargas` del ESP32 redirige al hosting (portada y `/aula/`).
+- **Servidor ("hosting" en el código):** el VPS, contenedor `grupo5-web`, `https://40.160.138.65`. Sin deploy desde el CI (decisión del usuario: ninguna llave del servidor en GitHub): el CI publica en Releases y una persona corre `docker/desplegar.sh` (SFTP). `docker/` y `armar-paquete-servidor.py` volvieron a la raíz. Token: `ESP32_TOKEN` del `.env` = `HOSTING_TOKEN`. La IP va en la carpeta temporal del contenedor (el sitio es de solo lectura). La API y la base viejas no se tocan: `rsync` excluye `api`, `includes` y `config`, y `db` tiene `profiles`. No tocar el proxy ni control-aula. `/descargas` del ESP32 redirige ahí.
 - **Dron:** `grupo5dron_historial` (50, con fecha) y `grupo5dron_ultimo_objeto`. La velocidad, la inclinación y el seguimiento NO se guardan, a propósito (arrancan en Lenta y apagados).
-- La dirección del hosting es de ejemplo (`hosting.invalid`) hasta que Luciano la pase.
 
 ## Estado al 26/11/2026 (rama `mejoras-entrega`, cabina simple)
 
@@ -367,8 +366,8 @@ Del 13/11:
 1. **Prueba en clase** con `docs/guia-pruebas-en-clase.md` (APK del PR #5: `Grupo5Dron-app-debug` y `Grupo5Aula-app-debug`). Traer los resultados, los informes y diagnósticos copiados.
 2. **Probar la cabina simple (26/11)** en el A06 (parado y acostado, 360 px, que EMERGENCIA no tape nada) y el seguimiento en vuelo con el Tello: ganancias, si confirma rápido y si las condiciones lo cortan seguido.
 3. **Corregir lo que salga de la prueba.** En especial: conexión y video del Tello, detección en el A06 (diagnóstico), seguimiento en vuelo (ganancias), códigos del aire real, si el relé es activo en alto o en bajo (`RELE_ACTIVO_EN_BAJO`), si el ESP32 aguanta con el cargador.
-4. **PR 8 (`correcciones-finales`)**: que Luciano lo pruebe con el celular, el dron y el ESP32. Al mergearlo se crea el primer Release y se suben los APK al hosting (si están los secretos).
-5. **Instalación:** dirección del hosting en `gradle.properties` y `secrets.h`, `config.php` con el token, secretos de GitHub, y contraseñas nuevas (la vieja de IR-UNIVERSAL es pública). Guía: `docs/despliegue-hosting.md` y N11 a N14.
+4. **PR 8 (`correcciones-finales`)**: que Luciano lo pruebe con el celular, el dron y el ESP32. Al mergearlo se crea el primer Release; después, `docker/desplegar.sh` con esos APK.
+5. **Instalación:** `docker/desplegar.sh`, `secrets.h` con el token del servidor, y contraseñas nuevas (la vieja de IR-UNIVERSAL es pública). Guía: `docs/despliegue-hosting.md` y N11 a N14.
 6. **Firma fija de los APK:** que Luciano cargue el secreto `DEBUG_KEYSTORE_BASE64`.
 7. **Imprimir la carcasa** (confirmar medidas con calibre antes) y armarla con el profe.
 8. **Informe:** aplicar `docs/correcciones-informe.md` (Luciano habla con el profe lo de las dos apps).

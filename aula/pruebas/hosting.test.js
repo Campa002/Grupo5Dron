@@ -12,7 +12,8 @@ const { crear } = require('./esp32-simulado.js');
 
 const TOKEN = 'a1b2c3d4'.repeat(4);
 const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'hosting-'));
-const ipJson = path.join(carpeta, 'aula', 'ip.json');
+const temporal = path.join(carpeta, 'tmp');
+const ipJson = path.join(temporal, 'grupo5-ip.json');
 let php, base;
 
 const puertoLibre = () => new Promise(ok => {
@@ -22,16 +23,22 @@ const avisar = datos => fetch(`${base}/aula/ip.php`, { method: 'POST', body: new
 const entrar = () => fetch(`${base}/aula/`, { redirect: 'manual' });
 const envejecer = s => fs.writeFileSync(ipJson, JSON.stringify({ ...JSON.parse(fs.readFileSync(ipJson)), hora: Math.floor(Date.now() / 1000) - s }));
 
-test.before(async () => {
-    fs.cpSync(path.join(__dirname, '..', '..', 'hosting'), carpeta, { recursive: true });
-    for (const f of ['ip.json', 'config.php']) fs.rmSync(path.join(carpeta, 'aula', f), { force: true });
+// Como en el contenedor: el token llega por variable de entorno
+async function prender(ESP32_TOKEN) {
+    php?.kill();
     const puerto = await puertoLibre();
     base = `http://127.0.0.1:${puerto}`;
-    php = spawn(process.env.PHP || 'php', ['-S', `127.0.0.1:${puerto}`, '-t', carpeta], { stdio: 'ignore' });
+    php = spawn(process.env.PHP || 'php', ['-d', `sys_temp_dir=${temporal}`, '-S', `127.0.0.1:${puerto}`, '-t', carpeta],
+        { stdio: 'ignore', env: { ...process.env, ESP32_TOKEN } });
     await new Promise((ok, mal) => { php.on('error', mal); php.on('spawn', ok); });
     for (let i = 0; ; i++) {
         try { await fetch(`${base}/aula/ip.php`); break; } catch (e) { if (i > 50) throw e; await new Promise(ok => setTimeout(ok, 200)); }
     }
+}
+test.before(() => {
+    fs.cpSync(path.join(__dirname, '..', '..', 'hosting'), carpeta, { recursive: true });
+    fs.mkdirSync(temporal);
+    return prender('');
 });
 test.after(() => { php?.kill(); fs.rmSync(carpeta, { recursive: true, force: true }); });
 
@@ -44,9 +51,9 @@ test('sin avisos: cartel claro, y la app recibe un 404', async () => {
 
 test('sin token configurado no acepta avisos', async () => {
     assert.equal((await avisar({ token: '', ip: '10.0.0.5' })).status, 503);
-    fs.copyFileSync(path.join(carpeta, 'aula', 'config.example.php'), path.join(carpeta, 'aula', 'config.php'));
-    assert.equal((await avisar({ token: '', ip: '10.0.0.5' })).status, 503);
-    fs.writeFileSync(path.join(carpeta, 'aula', 'config.php'), `<?php return ['token' => '${TOKEN}'];`);
+    await prender('corto');
+    assert.equal((await avisar({ token: 'corto', ip: '10.0.0.5' })).status, 503);
+    await prender(TOKEN);
 });
 
 test('rechaza el token malo y las direcciones que no son de una red local', async () => {
@@ -65,7 +72,7 @@ test('el ESP32 avisa y el link lleva a su web del aula; guarda solo la última I
     try {
         for (const ip of ['192.168.1.40', '10.20.30.40']) assert.equal((await avisar({ token: TOKEN, ip })).status, 200);
         assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(ipJson))).sort(), ['hora', 'ip']);
-        assert.deepEqual(fs.readdirSync(path.join(carpeta, 'aula')).filter(f => f.startsWith('ip.json')), ['ip.json']);
+        assert.deepEqual(fs.readdirSync(temporal), ['grupo5-ip.json']);
         const r = await entrar(), destino = r.headers.get('location');
         assert.equal(r.status, 302);
         assert.equal(destino, 'http://10.20.30.40/aula/');

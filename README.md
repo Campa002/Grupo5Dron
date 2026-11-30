@@ -11,7 +11,7 @@ Integrantes: Demian Barreto, Luciano Campanelli, Ramiro Caballero y Owen Olea.
 | **Grupo 5 — Dron** (app Android) | Volar un DJI Ryze Tello desde el celular: video con los mandos encima, inclinación del celular y **seguimiento** de una persona u objeto. En el piso solo marca el objetivo; el dron lo sigue cuando se toca Seguir ya en el aire. | Directo al WiFi del Tello, sin internet y sin cuenta. |
 | **Grupo 5 Aula** (app Android y web) | Manejar las **luces** (relé) y los equipos con control **infrarrojo** (proyector, aire...), y **aprender** sus códigos. | Al **WiFi del colegio** o a la red **IR-UNIVERSAL** que crea el ESP32, sin cuenta. |
 | **ESP32** | Es el servidor del aula: portada, web del aula y web del dron (simulador). | WiFi del colegio y red propia (`http://192.168.4.1`) |
-| **Hosting** | Descarga de los APK y dirección fija que lleva al ESP32 en el WiFi del colegio. | Internet |
+| **Servidor (VPS)** | Descarga de los APK y dirección fija que lleva al ESP32 en el WiFi del colegio. | Internet |
 
 ```
 App del DRON ── WiFi del Tello (UDP) ──> Tello 192.168.10.1
@@ -34,7 +34,7 @@ App o web del AULA ── WiFi del colegio o IR-UNIVERSAL (HTTP) ──> ESP32 (
 | [Seguimiento: diagnóstico y modelos](docs/seguimiento-diagnostico-y-modelos.md) | IA del Tello, YOLO o COCO-SSD, por qué el A06 quedaba "buscando" |
 | [Limitaciones y mejoras futuras](docs/limitaciones-y-mejoras.md) | Lo que falta o se puede mejorar |
 | [Correcciones del informe](docs/correcciones-informe.md) | Lo que el informe dice distinto a lo que se hizo |
-| [Cómo cargar el proyecto en el ESP32](docs/despliegue-hosting.md) | La placa y el hosting, paso a paso, con los secretos de GitHub |
+| [Cómo cargar el proyecto en el ESP32](docs/despliegue-hosting.md) | La placa y el servidor, paso a paso |
 | [Estado del proyecto](docs/estado-del-proyecto.md) | Revisión del 17/11 (anterior al cambio del aula) |
 | [Firmware del ESP32](aula/firmware-esp32/README.md) | Circuito, red, endpoints y límites |
 | [Carcasa del equipo del aula](posibles-implementaciones/aula-esp32/carcasa/README.md) | Piezas impresas, armado y lista de compras |
@@ -47,7 +47,8 @@ aula/
   firmware-esp32/  sketch de Arduino del ESP32, con la web del aula
   portada/         portada que sirve el ESP32
   pruebas/         ESP32 simulado y prueba de la app en un emulador
-hosting/           lo que va al hosting: aula/ (IP del ESP32 y redirección) y descargas/ (APK)
+docker/            servidor: contenedor y despliegue por SFTP (`desplegar.sh`)
+hosting/           lo que va al servidor: aula/ (IP del ESP32 y redirección) y descargas/ (APK)
 backend/public/    app del dron (index.php, js/, css/, pages/, libs/ con los modelos de visión)
 backend/api/       perfiles del dron (sin uso)
 capacitor/         proyecto del APK del dron (con el plugin nativo DronNative para UDP)
@@ -65,13 +66,13 @@ docs/              documentación
 - `Grupo5Aula-app-debug` → APK del aula;
 - `Grupo5Aula-esp32` → los archivos de la web para el ESP32 (el programa se sube desde Arduino IDE, con tus claves).
 
-Al mergear a `main`, los APK se publican en [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest) y se suben a la página de descargas del hosting.
+Al mergear a `main`, los APK se publican en [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest). A la página de descargas los sube una persona con `docker/desplegar.sh` ([cómo](docs/despliegue-hosting.md)).
 
 A mano: la app del aula se abre en Android Studio (`aula/app-android`); el sketch, en Arduino IDE; el APK del dron necesita Node 20, JDK 17 y el SDK de Android (los pasos exactos están en `.github/workflows/android.yml`).
 
 ## Cómo instalar
 
-1. Bajá el `.apk` de la página de descargas del hosting, de [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest), o el `.zip` del artefacto y sacalo de ahí.
+1. Bajá el `.apk` de la [página de descargas](https://40.160.138.65/descargas/), de [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest), o el `.zip` del artefacto y sacalo de ahí.
 2. Abrilo en el celular y permití "instalar apps desconocidas".
 3. Si ya había una versión firmada con otra clave, desinstalala primero.
 

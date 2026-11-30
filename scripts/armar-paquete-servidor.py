@@ -7,16 +7,16 @@ Uso (desde cualquier carpeta):
 
 Deja en dist/ (ignorada por git):
     dist/paquete-servidor/      la carpeta tal cual queda en el servidor
-    dist/paquete-servidor.zip   lo mismo, comprimido, para subir y descomprimir en el hosting
-    dist/base-de-datos.sql      la base para importar en phpMyAdmin (NO se sube a la carpeta web)
+    dist/paquete-servidor.zip   lo mismo, comprimido: lo sube docker/desplegar.sh
 
 Estructura del paquete (rutas relativas: sirve en la raíz del dominio o en una subcarpeta):
-    index.php    portada
-    aula/        web del aula          dron/      web del dron (simulador)
-    api/         API PHP               includes/  config/   internas (cerradas con .htaccess)
-    apk/         grupo5-aula.apk y grupo5-dron.apk, si están en la carpeta apk/ del repo
+    index.html   portada (la misma del ESP32)
+    aula/        dirección fija del aula: recibe la IP del ESP32 y lleva a ella
+    descargas/   página con los APK, que salen de la carpeta apk/ del repo (se bajan de Releases)
+    dron/        web del dron (simulador)
 
-No entran: tests, docs, firmware, carcasa, scripts ni secretos (config.php se crea en el servidor).
+No entran: tests, docs, firmware, carcasa, scripts ni secretos. La API vieja del aula no va en el paquete
+y en el servidor no se toca (docker/instalar-en-servidor.sh).
 """
 import os
 import shutil
@@ -35,12 +35,9 @@ PAQUETE = os.path.join(DIST, 'paquete-servidor')
 
 # destino en el servidor -> carpeta del repo
 CARPETAS = {
-    '': os.path.join('backend', 'public-portada'),
+    '': 'hosting',  # aula/, descargas/ y el .htaccess de la raíz
+    '.': os.path.join('aula', 'portada'),
     'dron': os.path.join('backend', 'public'),
-    'aula': os.path.join('backend', 'public-aula'),
-    'api': os.path.join('backend', 'api'),
-    'includes': os.path.join('backend', 'includes'),
-    'config': os.path.join('backend', 'config'),
 }
 APKS = ['grupo5-aula.apk', 'grupo5-dron.apk']
 # Nunca van al servidor: la configuración real se crea allá, a mano
@@ -69,22 +66,12 @@ def main():
             sys.exit(f'ERROR: falta la carpeta {origen}')
         copiar(ruta, os.path.join(PAQUETE, destino))
 
-    # Las carpetas internas tienen que quedar cerradas
-    for interna in ('includes', 'config'):
-        if not os.path.isfile(os.path.join(PAQUETE, interna, '.htaccess')):
-            sys.exit(f'ERROR: {interna}/ quedó sin .htaccess (cualquiera podría leerla desde el navegador)')
-
-    # APK: los que estén en apk/ (se bajan del CI; no van al repo)
-    os.makedirs(os.path.join(PAQUETE, 'apk'))
-    faltan = []
+    # APK: se bajan de Releases a apk/ (no van al repo). Sin los dos no se arma: el paquete reemplaza a los del servidor
     for apk in APKS:
         origen = os.path.join(RAIZ, 'apk', apk)
-        if os.path.isfile(origen):
-            shutil.copy2(origen, os.path.join(PAQUETE, 'apk', apk))
-        else:
-            faltan.append(apk)
-
-    shutil.copy2(os.path.join(RAIZ, 'backend', 'sql', 'schema.sql'), os.path.join(DIST, 'base-de-datos.sql'))
+        if not os.path.isfile(origen):
+            sys.exit(f'ERROR: falta apk/{apk}. Bajalo de https://github.com/Campa002/Grupo5Dron/releases/latest')
+        shutil.copy2(origen, os.path.join(PAQUETE, 'descargas', apk))
 
     # Control: ningún secreto ni archivo de más
     for carpeta, _, archivos in os.walk(PAQUETE):
@@ -102,9 +89,7 @@ def main():
                 cantidad += 1
 
     mb = os.path.getsize(ruta_zip) / 1048576
-    print(f'Listo: dist/paquete-servidor.zip ({cantidad} archivos, {mb:.1f} MB) y dist/base-de-datos.sql')
-    for apk in faltan:
-        print(f'AVISO: falta apk/{apk}: la portada va a decir que ese APK todavía no está subido.')
+    print(f'Listo: dist/paquete-servidor.zip ({cantidad} archivos, {mb:.1f} MB)')
     print('Pasos para subirlo: docs/despliegue-hosting.md')
 
 

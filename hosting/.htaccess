@@ -1,0 +1,25 @@
+# Raíz del servidor — Grupo 5: Control de Sistemas y Dron
+Options -Indexes
+AddDefaultCharset UTF-8
+DirectoryIndex index.php index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Con un nombre de dominio, siempre por HTTPS. Entrando por la IP no se fuerza.
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteCond %{HTTP_HOST} !^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?$
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Detrás del proxy Apache ve http: sin esto, agregar la barra final sacaría del HTTPS
+    RewriteCond %{HTTP:X-Forwarded-Proto} https
+    RewriteRule ^(aula|descargas)$ https://%{HTTP_HOST}/$1/ [R=302,L]
+
+    # Los links viejos de los APK siguen andando
+    RewriteRule ^apk/(grupo5-(aula|dron)\.apk)$ descargas/$1 [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

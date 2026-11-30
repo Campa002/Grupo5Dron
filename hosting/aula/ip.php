@@ -19,8 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     responder(405, ['message' => 'Método no permitido.']);
 }
 
-$config = is_file(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : [];
-$token = (string) ($config['token'] ?? '');
+// ESP32_TOKEN está en el .env del servidor; es el mismo que HOSTING_TOKEN en secrets.h
+$token = (string) getenv('ESP32_TOKEN');
 if (strlen($token) < 32) {
     responder(503, ['message' => 'Falta configurar el token (de 32 letras o más).']);
 }

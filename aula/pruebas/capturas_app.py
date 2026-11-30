@@ -101,9 +101,8 @@ RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 WEB = os.path.join(SALIDA, '..', 'hosting-prueba')
 shutil.copytree(os.path.join(RAIZ, 'hosting'), WEB, dirs_exist_ok=True)
 TOKEN = 'tokendeprueba' * 3
-with open(os.path.join(WEB, 'aula', 'config.php'), 'w') as f:
-    f.write(f"<?php return ['token' => '{TOKEN}'];")
-hosting = subprocess.Popen(['php', '-S', '0.0.0.0:8093', '-t', WEB], stderr=subprocess.DEVNULL)
+hosting = subprocess.Popen(['php', '-S', '0.0.0.0:8093', '-t', WEB], stderr=subprocess.DEVNULL,
+                           env={**os.environ, 'ESP32_TOKEN': TOKEN})
 IP_COLEGIO = '10.9.9.9'
 
 

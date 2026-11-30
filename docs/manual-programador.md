@@ -55,12 +55,13 @@
 
 `aula/portada/index.html` es la portada. Endpoints: [api.md](api.md). Cómo subirlo: [despliegue-hosting.md](despliegue-hosting.md).
 
-### Hosting (`hosting/`)
+### Servidor (`hosting/` y `docker/`)
 
 | Archivo | Qué hace |
 | :--- | :--- |
 | `aula/ip.php`, `comun.php` | El ESP32 avisa su IP (con token) y la app la consulta |
 | `aula/index.php` | Redirige a la web del aula en la IP actual, o avisa que no está conectado |
+| `docker/desplegar.sh`, `scripts/armar-paquete-servidor.py` | Arman el paquete, lo suben por SFTP y actualizan `grupo5-web` ([despliegue-hosting.md](despliegue-hosting.md)) |
 | `descargas/` | Página de los APK y los QR (`qrcode.js` es qrcode-generator 1.4.4, licencia MIT) |
 
 ### Lo que quedó de PHP
@@ -120,7 +121,7 @@ Las partes puras (`Selector`, `Seguidor`, `Controlador`, `combinarPersonas`, `co
 | Compilar APK Debug del dron | `build-apk.js dron`, Capacitor, copia y registra el plugin `DronNative`, permisos, Gradle; artefacto `Grupo5Dron-app-debug` |
 | Compilar APK Debug del aula | Pruebas y APK con Gradle (`aula/app-android`); artefacto `Grupo5Aula-app-debug` |
 | Compilar firmware y archivos del ESP32 | `scripts/armar-esp32.sh`: programa, LittleFS e imagen completa; artefacto `Grupo5Aula-esp32` |
-| Publicar en Releases | Solo al mergear a `main`: los dos APK y los archivos de la web del ESP32; los APK también van al hosting (`scripts/subir-apk.sh`) |
+| Publicar en Releases | Solo al mergear a `main`: los dos APK y los archivos de la web del ESP32 |
 | App del aula en un emulador (`capturas-aula.yml`) | La app contra el ESP32 simulado en 8 tamaños; artefacto `capturas-app-aula` |
 
 Firma: si existe el secreto `DEBUG_KEYSTORE_BASE64`, los dos APK salen firmados con esa clave (se instalan encima de la versión anterior); si no, con una clave nueva en cada build.

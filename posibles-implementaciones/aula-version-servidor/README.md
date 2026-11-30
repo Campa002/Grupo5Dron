@@ -9,8 +9,8 @@ El sistema del aula de antes: web y APK con login, API PHP, base MySQL y un ESP3
 | `backend/public-portada/` | Portada del servidor | `backend/public-portada/` |
 | `capacitor-aula/` | APK del aula (Capacitor) | raíz |
 | `firmware/` | Firmware PlatformIO | `posibles-implementaciones/aula-esp32/firmware/` |
-| `docker/` | Servidor con Docker | raíz |
-| `scripts/` | Paquete para el servidor y hash de contraseñas | `scripts/` |
+| `docker/` | Solo la configuración de esa API; el resto volvió a `docker/` de la raíz (30/11) | raíz |
+| `scripts/` | Hash de contraseñas; el paquete para el servidor volvió a `scripts/` | `scripts/` |
 | `docs/` | Manual, API y guía de despliegue de esa versión | `docs/` |
 
-Los scripts y el Docker usan las rutas de antes: para volver a usarlos hay que devolver cada carpeta a su lugar.
+El código usa las rutas de antes: para volver a usarlo hay que devolver cada carpeta a su lugar, con el `docker/` y el `armar-paquete-servidor.py` del commit `944042b`.

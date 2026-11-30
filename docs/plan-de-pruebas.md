@@ -22,7 +22,7 @@ Referencias: **Auto** = pruebas automáticas (`node --test`, 113 pruebas, tambi�
 | N11 | Las dos redes a la vez | IR-UNIVERSAL anda siempre; el colegio se reconecta solo | Compila en el CI | |
 | N12 | WiFi del colegio: QR, app y .local | Llegan al aula sin escribir la dirección | PHP + ESP32 simulado (`hosting.test.js`) y emulador | |
 | N13 | Aislamiento de clientes | Se sabe si aísla; si aísla, IR-UNIVERSAL | — | |
-| N14 | Descargas | Los APK se bajan e instalan encima | Navegador (6 tamaños, QR leídos); subida contra un FTPS local | |
+| N14 | Descargas | Los APK se bajan e instalan encima | Navegador (6 tamaños, QR leídos); paquete en Apache con PHP | |
 | — | App en 8 tamaños y con letra grande | Nada fuera de la pantalla; se usa todo | Emulador en el CI | |
 | — | Web del aula de 320 a 1920 px | Sin scroll horizontal, botones de 44 px | Navegador (13 tamaños) | |
 | H1-H2 | Lámpara con 220 V (con el profe) | Prende y apaga; apagada al desenchufar | — | |

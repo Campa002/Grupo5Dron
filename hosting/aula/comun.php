@@ -1,6 +1,7 @@
 <?php
-// Última dirección que avisó el ESP32 del aula. Se guarda en ip.json solo la IP y la hora.
-const ARCHIVO_IP = __DIR__ . '/ip.json';
+// Última dirección que avisó el ESP32 del aula. Se guarda solo la IP y la hora, en la carpeta temporal del contenedor:
+// el sitio es de solo lectura. Si se pierde (contenedor nuevo), el ESP32 avisa de nuevo antes de 10 minutos.
+define('ARCHIVO_IP', sys_get_temp_dir() . '/grupo5-ip.json');
 const VIGENCIA_S = 30 * 60;
 
 /** Solo direcciones de una red local: con esto el link nunca puede llevar a un sitio de internet. */
