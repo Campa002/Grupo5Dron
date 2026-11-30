@@ -109,15 +109,13 @@ El certificado de la IP dura unos 6 días y se renueva solo con un cron del serv
 
 ## La API y la base viejas del aula
 
-Siguen en el servidor (`sitio/api`, `includes`, `config` y el contenedor `grupo5-db`). Actualizar no las borra, ni las prende, ni las apaga. Lo que sí se reemplaza es la web vieja del aula, porque `/aula/` ahora es la dirección fija.
+**Apagadas el 30/11/2026, sin borrar datos.** No las usaba nadie y dejaban un login abierto a internet. Actualizar no las borra ni las prende. En `~/server/grupo5/`:
 
-Conviene **apagarlas**: no las usa nadie y dejan un login abierto a internet. En el servidor, dentro de `~/server/grupo5/`:
+- La API está en `aula-vieja/` (`api`, `includes`, `config`), fuera de la web.
+- El contenedor `grupo5-db` está detenido; los datos siguen en el volumen `grupo5_datos-db`.
+- `copia-aula-vieja.sql` es una copia de la base (tiene los usuarios: no la compartas).
 
-1. Copia de la base: `(umask 077; docker exec grupo5-db sh -c 'mariadb-dump -ugrupo5 -p"$MARIADB_PASSWORD" grupo5dron_db' > copia-aula-vieja.sql)`. Fijate que no quede vacía.
-2. Apagar la base (los datos quedan en su volumen): `docker stop grupo5-db`
-3. Sacar la API de la web: `mkdir -p aula-vieja && mv sitio/api sitio/includes sitio/config aula-vieja/`
-
-Para volver: `docker start grupo5-db` y `mv aula-vieja/* sitio/`. **No uses** `docker compose down -v` ni `docker volume rm`: borran los datos. Dejá el `.env`: tiene el token del ESP32.
+Para volver: `docker start grupo5-db` y `mv aula-vieja/* sitio/`. **No uses** `docker compose down -v`, `docker volume rm` ni `docker volume prune`: borran los datos. Dejá el `.env`: tiene el token del ESP32.
 
 ## La firma de los APK
 
