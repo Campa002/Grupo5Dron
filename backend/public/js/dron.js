@@ -354,6 +354,7 @@ const Dron = (() => {
 
         on('#btn-despegar', _confirmarDespegue);
         on('#btn-aterrizar', _aterrizar);
+        on('#btn-vuelo-completa', () => (_adaptador?.enVuelo ? _aterrizar() : _confirmarDespegue()));
         on('#btn-emergencia', () => _emergencia('Parada de emergencia manual'));
         on('#btn-toggle-giro', _toggleGiroscopio);
         on('#btn-toggle-seguimiento', _toggleSeguimiento);
@@ -837,7 +838,7 @@ const Dron = (() => {
     }
 
     /**
-     * Video a pantalla completa. Lo que agranda el video es la clase "cab-completa" (CSS): así EMERGENCIA, Aterrizar
+     * Video a pantalla completa. Lo que agranda el video es la clase "cab-completa" (CSS): así EMERGENCIA, Despegar/Aterrizar
      * y los avisos siguen a la vista. En el navegador, además, Fullscreen API; en el APK, el plugin (el WebView de
      * Capacitor rechaza la Fullscreen API) esconde las barras de Android y acuesta la pantalla.
      */
@@ -1070,6 +1071,7 @@ const Dron = (() => {
      * _confirmarDespegue sigue igual: esto solo cambia cómo se muestra).
      */
     function _actualizarBotonDespegar() {
+        _actualizarBotonVueloCompleta();
         const btn = _q('#btn-despegar');
         if (!btn) return;
         const esperando = _estadoUI === 'conectado' && !_hayTelemetria();
@@ -1078,6 +1080,29 @@ const Dron = (() => {
         if (btn.dataset.texto !== texto) {
             App.textoConIcono(btn, esperando ? '' : 'despegar', texto);
             btn.dataset.texto = texto;
+        }
+    }
+
+    /**
+     * Pantalla completa: un solo botón que dice Despegar en el piso y Aterrizar en vuelo. Sale del estado del
+     * dron (enVuelo lo confirma la telemetría o la respuesta del Tello), no del último botón tocado.
+     * Lo que hace es lo mismo que los botones de la pantalla normal (con la confirmación de despegue).
+     */
+    function botonVuelo({ estado, enVuelo, hayDatos }) {
+        if (estado === 'despegando') return { texto: 'Despegando…', icono: '', apagado: true };
+        if (estado === 'aterrizando') return { texto: 'Aterrizando…', icono: '', apagado: true };
+        if (enVuelo) return { texto: 'Aterrizar', icono: 'aterrizar', apagado: false };
+        return { texto: 'Despegar', icono: 'despegar', apagado: estado !== 'conectado' || !hayDatos };
+    }
+
+    function _actualizarBotonVueloCompleta() {
+        const btn = _q('#btn-vuelo-completa');
+        if (!btn) return;
+        const b = botonVuelo({ estado: _estadoUI, enVuelo: !!_adaptador?.enVuelo, hayDatos: _hayTelemetria() });
+        btn.disabled = b.apagado;
+        if (btn.dataset.texto !== b.texto) {
+            App.textoConIcono(btn, b.icono, b.texto);
+            btn.dataset.texto = b.texto;
         }
     }
 
@@ -1171,6 +1196,8 @@ const Dron = (() => {
                     </div>
                     <button id="btn-controles-video" class="btn cab-esquina cab-esquina--izq"></button>
                     <button id="btn-pantalla-completa" class="btn cab-esquina cab-esquina--der"></button>
+                    <!-- Solo en pantalla completa: Despegar o Aterrizar según el estado del dron, al lado de EMERGENCIA -->
+                    <button id="btn-vuelo-completa" class="btn btn-primary cab-vuelo-completa" disabled></button>
                     <div class="cab-mando cab-mando--izq" role="group" aria-label="Subir y bajar, girar">
                         <div class="cab-cruz">
                             <span></span>${mantener('subir', 'Subir', 'chevron-arriba')}<span></span>
@@ -1328,5 +1355,8 @@ const Dron = (() => {
         inicializar,
         destruir,
         estaEnVuelo,
+        botonVuelo,
     };
 })();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Dron;

@@ -2,7 +2,7 @@
 
 La columna **Resultado** se completa en clase (la guía paso a paso está en [guia-pruebas-en-clase.md](guia-pruebas-en-clase.md), con los mismos códigos). La columna **Antes de la clase** dice qué ya se verificó sin el hardware real.
 
-Referencias: **Auto** = pruebas automáticas (`node --test`, 113 pruebas, también en el CI). **Navegador** = Playwright con Chromium. **Mock** = Tello simulado (plugin falso que respeta el contrato). **Edge + mock** = la cabina en Edge con el Tello simulado y la foto de prueba dibujada en el video. **ESP32 simulado** = servidor de prueba con los mismos endpoints. **Emulador** = Android 14 en el CI. **OpenSCAD** = modelo 3D.
+Referencias: **Auto** = pruebas automáticas (`node --test`, 117 pruebas, también en el CI). **Navegador** = Playwright con Chromium. **Mock** = Tello simulado (plugin falso que respeta el contrato). **Edge + mock** = la cabina en Edge con el Tello simulado y la foto de prueba dibujada en el video. **ESP32 simulado** = servidor de prueba con los mismos endpoints. **Emulador** = Android 14 en el CI. **OpenSCAD** = modelo 3D.
 
 ## ESP32 del aula, web y app
 
@@ -47,7 +47,8 @@ Referencias: **Auto** = pruebas automáticas (`node --test`, 113 pruebas, tambi�
 | :--- | :--- | :--- | :--- | :--- |
 | D1 | Prueba Tello | Cinco pasos en verde | Mock | |
 | D2 | Cabina conectada | Datos, video, Despegar habilitado | Mock | |
-| D2b | Cruces sobre el video y pantalla completa | Tres estados que quedan guardados; pantalla completa acostada con EMERGENCIA y Aterrizar; "atrás" sale | Edge + mock, 17 tamaños | |
+| D2b | Cruces sobre el video y pantalla completa | Tres estados que quedan guardados; pantalla completa acostada con Despegar/Aterrizar y EMERGENCIA; "atrás" sale | Edge + mock, 17 tamaños | |
+| D2c | Despegar y aterrizar en pantalla completa | Un botón: Despegar en el piso, Aterrizar en vuelo, apagado mientras despega o aterriza; EMERGENCIA al lado, igual que siempre | `tests/pantalla-completa.test.js` y simulador a 360, 412, 568, 640, 740, 768, 915 y 1280 px | |
 | D3 | Seguimiento en el piso con el video del Tello | Solo marca el objetivo (recuadro y etiqueta); no manda nada al dron; cartel "Despegá para que el dron siga al objetivo…" | Edge + mock: en el piso no sale ningún rc y aparece el cartel | |
 | E1 | Despegar y aterrizar | Confirmación; "En vuelo"; no aterriza solo | Mock (plugin 2.3.0) | |
 | E2 | Botones de mantener apretado | Mueve mientras apretás, frena al soltar | Auto + mock | |

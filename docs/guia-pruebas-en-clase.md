@@ -235,7 +235,12 @@ Celular conectado al WiFi del Tello (`TELLO-…`). Los datos móviles pueden que
 
 ### D2b. Cruces sobre el video y pantalla completa
 - **Hacer:** sin despegar, tocá el botón del ojo tres veces. Cerrá la app y volvé a entrar. Tocá el botón de pantalla completa; salí con "atrás"; entrá otra vez y salí con el mismo botón.
-- **Debería:** las cruces pasan de visibles a más transparentes y a ocultas, y al volver a entrar quedan como estaban. En pantalla completa se acuesta la pantalla, se esconden las barras de Android y se ven las cruces, Aterrizar y EMERGENCIA; "atrás" sale sin irse de la cabina. Nada se pisa, parado ni acostado.
+- **Debería:** las cruces pasan de visibles a más transparentes y a ocultas, y al volver a entrar quedan como estaban. En pantalla completa se acuesta la pantalla, se esconden las barras de Android y se ven las cruces y, abajo entre ellas, Despegar y EMERGENCIA (roja); "atrás" sale sin irse de la cabina. Nada se pisa, parado ni acostado.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### D2c. Despegar y aterrizar desde la pantalla completa
+- **Hacer:** con el dron conectado y 3 × 3 m libres, entrá a pantalla completa. Tocá Despegar y confirmá. Ya en el aire, tocá Aterrizar. Despegá otra vez desde la pantalla completa y, a poca altura, tocá EMERGENCIA.
+- **Debería:** Despegar pide la confirmación de siempre; mientras sube dice "Despegando…" y no se puede tocar; en el aire dice Aterrizar; mientras baja dice "Aterrizando…"; en el piso vuelve a Despegar. EMERGENCIA corta los motores como en la pantalla normal. En ningún momento hay que salir de la pantalla completa, y los dos botones no tapan las cruces ni los botones de arriba.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ### D3. Seguimiento en el piso: solo marca, no manda nada

@@ -368,6 +368,8 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
     @container (min-width: 480px) {
         .cab-cruz { --lado: clamp(2.75rem, min(10cqw, (100cqh - 5.5rem) / 3 - 0.17rem), 4.5rem); }
         .cab-mensajes { left: 20cqw; right: 20cqw; }
+        /* Pantalla completa acostada: entre las cruces quedan Despegar/Aterrizar y EMERGENCIA (13,875rem) con aire */
+        body.cab-completa .cab-cruz { --lado: clamp(2.75rem, min(10cqw, (100cqh - 5.5rem) / 3 - 0.17rem, (100cqw - 19.5rem) / 6 - 0.17rem), 4.5rem); }
     }
 }
 
@@ -448,7 +450,7 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
     .cab-velocidad .btn { padding-inline: 0.25rem; font-size: 0.8125rem; }
 }
 
-/* Pantalla completa: el video ocupa todo, con las cruces, EMERGENCIA y Aterrizar encima */
+/* Pantalla completa: el video ocupa todo, con las cruces, Despegar/Aterrizar y EMERGENCIA encima */
 body.cab-completa { overflow: hidden; }
 body.cab-completa .cab-video {
     position: fixed;
@@ -463,26 +465,38 @@ body.cab-completa .cab-video {
     border: 0 !important;
     border-radius: 0 !important;
 }
-body.cab-completa .cab-emergencia {
-    inset: auto 0 calc(0.5rem + env(safe-area-inset-bottom, 0px));
-    width: 11.5rem;
-    min-height: 3rem;
-    margin: 0 auto;
-    font-size: 1rem;
-}
-body.cab-completa #btn-aterrizar {
+/* Abajo al centro, entre las cruces: [Despegar o Aterrizar] [EMERGENCIA], los dos del mismo tamaño
+   (más chicos que en la pantalla normal, 44 px de alto). EMERGENCIA hace lo mismo de siempre. */
+.cab-vuelo-completa { display: none; }
+body.cab-completa .cab-emergencia,
+body.cab-completa .cab-vuelo-completa {
+    --ancho: 6.75rem;
     position: fixed;
-    inset: auto 0 calc(4rem + env(safe-area-inset-bottom, 0px));
-    z-index: 2400;
-    width: 11.5rem;
-    margin: 0 auto;
-    background: rgba(11, 18, 32, 0.7);
+    top: auto;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    width: var(--ancho);
+    min-height: 2.75rem;
+    height: 2.75rem;
+    margin: 0;
+    padding: 0 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.1;
+}
+body.cab-completa .cab-emergencia { left: calc(50% + 0.1875rem); right: auto; letter-spacing: 0.02em; }
+body.cab-completa .cab-emergencia .bi { display: none; } /* sin lugar para el ícono: la palabra y el rojo alcanzan */
+body.cab-completa .cab-vuelo-completa {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    left: calc(50% - 0.1875rem - var(--ancho));
+    z-index: 6;
 }
 body.cab-completa .cab-mando { bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
 body.cab-completa .cab-mando--izq, body.cab-completa .cab-esquina--izq { left: calc(0.5rem + env(safe-area-inset-left, 0px)); }
 body.cab-completa .cab-mando--der, body.cab-completa .cab-esquina--der { right: calc(0.5rem + env(safe-area-inset-right, 0px)); }
 body.cab-completa .toast-contenedor { top: 4rem; bottom: auto; }
-/* Pantalla angosta (no giró): EMERGENCIA y Aterrizar quedan debajo de las cruces */
+/* Pantalla angosta (no giró): Despegar/Aterrizar y EMERGENCIA quedan debajo de las cruces */
 @media (max-width: 559.98px) {
-    body.cab-completa .cab-mando { bottom: calc(7.25rem + env(safe-area-inset-bottom, 0px)); }
+    body.cab-completa .cab-mando { bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
 }

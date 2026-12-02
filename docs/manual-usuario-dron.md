@@ -32,7 +32,11 @@ Se usa con el celular parado o acostado. Es igual en el APK y en la web (en la w
 - **EMERGENCIA** (rojo, siempre visible): apaga los motores en el acto; el dron cae. Con el celular parado está abajo; acostado, arriba a la derecha.
 - **Sobre el video:** estado de la conexión, batería y altura (los FPS, solo en el modo técnico) y las dos cruces: la de la izquierda sube, baja y gira; la de la derecha avanza, retrocede y va de costado.
 - **Botón del ojo** (arriba a la izquierda del video): cambia las cruces entre visibles, más transparentes (siguen andando) y ocultas. Queda guardado.
-- **Botón de pantalla completa** (arriba a la derecha del video): el video ocupa toda la pantalla, acostada, con las cruces, Aterrizar y EMERGENCIA encima. Se sale con el mismo botón o con "atrás".
+- **Botón de pantalla completa** (arriba a la derecha del video): el video ocupa toda la pantalla, acostada, con las cruces encima. Abajo, entre las cruces, quedan dos botones más chicos:
+  - **Despegar / Aterrizar**: en el piso dice Despegar (pide la misma confirmación de siempre); en el aire dice Aterrizar. Mientras despega o aterriza queda apagado y dice "Despegando…" o "Aterrizando…".
+  - **EMERGENCIA**, en rojo: corta los motores en el aire, igual que en la pantalla normal. No es lo mismo que Aterrizar: usala solo si algo sale mal.
+
+  Se sale con el mismo botón o con "atrás". La pantalla normal no cambia.
 - **Debajo del video** (al costado, con el celular acostado), en dos columnas:
   - **Despegar** (pide confirmación; solo se habilita cuando llegan datos del dron) e **Inclinación: apagada** (ver "Inclinación").
   - **Aterrizar** y, al lado, **Seguir persona** y **Seguir objeto** (ver "Seguimiento").

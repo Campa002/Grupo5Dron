@@ -61,8 +61,8 @@ jobs:
           python3 scripts/check_js.py
           python3 scripts/check_refs.py
 
-      - name: Pruebas automáticas del seguimiento, el control real, la inclinación, Mis objetos y los botones (node --test)
-        run: node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js
+      - name: Pruebas automáticas del seguimiento, el control real, la inclinación, Mis objetos, los botones, el historial y la pantalla completa (node --test)
+        run: node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js tests/pantalla-completa.test.js
 
   build-apk:
     name: Compilar APK Debug del dron
