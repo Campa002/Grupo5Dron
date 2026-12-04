@@ -79,6 +79,7 @@ public class TelloUdp {
     private final int puertoPreferido;
     private final ArrayDeque<Espera> esperas = new ArrayDeque<>();
     private DatagramSocket socket = null;
+    private Thread lector = null; // hilo que lee las respuestas del socket actual
     private volatile OyenteRespuesta oyente = null;
 
     // Diagnóstico
@@ -179,15 +180,32 @@ public class TelloUdp {
             }
         }, "TelloUdp-respuestas");
         lector.setDaemon(true);
+        this.lector = lector;
         lector.start();
     }
 
-    /** Cierra el socket. Los comandos que esperaban terminan con "cancelado". */
-    public synchronized void cerrar() {
-        if (socket != null) socket.close();
-        socket = null;
-        vinculado = false;
-        cancelar("");
+    /**
+     * Cierra el socket. Los comandos que esperaban terminan con "cancelado".
+     * Espera (hasta 1 s) a que termine el hilo lector: mientras está bloqueado en receive(), Java no
+     * libera el puerto aunque close() ya haya vuelto, y otro socket no podría usarlo enseguida.
+     */
+    public void cerrar() {
+        Thread l;
+        synchronized (this) {
+            if (socket != null) socket.close();
+            socket = null;
+            vinculado = false;
+            l = lector;
+            lector = null;
+            cancelar("");
+        }
+        if (l != null && l != Thread.currentThread()) {
+            try {
+                l.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     /** Manda sin esperar respuesta (rc, emergency). */
