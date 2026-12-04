@@ -773,7 +773,10 @@ const Dron = (() => {
         if (typeof a?.registroTexto !== 'function') { App.mostrarToast('El simulador no tiene registro de comandos.', 'info'); return; }
         const v = _video;
         const lineaVideo = v ? `Video: ${v.frameCount} cuadros, ${v.cuadrosClave} cuadros clave, ${v.perdidas} pérdidas, ${v.errores} errores` : 'Video: sin decodificador';
-        const ok = typeof DronSeguimiento !== 'undefined' && await DronSeguimiento.copiarTexto(`${lineaVideo}\n${a.registroTexto()}`);
+        const diag = DronAdaptadores.textoDiagnostico(await DronAdaptadores.DronNativo.diagnostico()).join('\n');
+        const conexion = a.ultimaCausa ? `Última falla de conexión: ${a.ultimaCausa}\n` : '';
+        const ok = typeof DronSeguimiento !== 'undefined'
+            && await DronSeguimiento.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`);
         App.mostrarToast(ok ? `Registro copiado (${a.registro.length} líneas).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
     }
 
