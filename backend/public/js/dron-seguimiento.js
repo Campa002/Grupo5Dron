@@ -56,7 +56,7 @@ const DronSeguimiento = (() => {
         alturaObjetivo: 0.75,          // altura deseada del recuadro del CUERPO (fracción de la imagen): ~2 m
         alturaObjetivoCara: 0.11,      // altura deseada del recuadro de la CARA: ~1,7 m (la cara mide ~20 cm)
         distanciaObjetoM: 1.5,         // un objeto se sigue a ~1,5 m: su tamaño ideal sale de su alto real (ALTURA_REAL_M)
-        alturaMaxSegura: 0.85,         // recuadro más alto o más ancho que esto: demasiado cerca → retrocede, nunca avanza
+        alturaMaxSegura: 0.85,         // recuadro más alto o más ancho que esto: demasiado cerca → ni avanza ni retrocede
         zonaMuertaX: 0.05,
         zonaMuertaY: 0.07,
         zonaMuertaTamano: 0.05,
@@ -366,15 +366,16 @@ const DronSeguimiento = (() => {
             const ey = zonaMuerta(0.5 - ob.cy, a.zonaMuertaY);
             const ud = cortado ? 0 : limitar(ey * 2 * a.gananciaAltura, -a.velMaxAltura, a.velMaxAltura);
 
-            // Distancia → pitch, por la altura del recuadro (chico = lejos → avanzar; grande = cerca → retroceder)
+            // Distancia → pitch, por la altura del recuadro: chico = lejos → avanza hasta el tamaño ideal.
+            // Más cerca que el ideal → 0: NUNCA retrocede solo, lo sigue a cualquier distancia (pedido del 4/12);
+            // sigue girando y subiendo/bajando para mirarlo.
             const ideal = Controlador.alturaIdeal(ob, a);
             const eh = zonaMuerta(ideal - ob.h, a.zonaMuertaTamano * (ideal / a.alturaObjetivo));
-            let fb = limitar((eh / ideal) * a.gananciaDistancia, -a.velMaxAvance, a.velMaxAvance);
+            let fb = limitar((eh / ideal) * a.gananciaDistancia, 0, a.velMaxAvance);
 
             // Seguridad: con el recuadro cortado arriba o abajo el tamaño no es confiable (puede estar más cerca
-            // de lo que parece): nunca avanza. Si ocupa demasiado de la imagen, está muy cerca: retrocede.
-            if (cortado) fb = Math.min(fb, 0);
-            if (Controlador.demasiadoCerca(ob, a)) fb = Math.min(fb, -a.velMaxAvance / 2);
+            // de lo que parece), y si ocupa demasiado de la imagen está muy cerca: en los dos casos no avanza.
+            if (cortado || Controlador.demasiadoCerca(ob, a)) fb = 0;
 
             return { yaw, ud, fb };
         },

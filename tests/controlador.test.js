@@ -1,6 +1,6 @@
 /**
  * Controlador del seguimiento con el dron real (puro, sin navegador ni dron):
- * a dónde gira, si avanza o retrocede, el tamaño ideal de cada objeto, la seguridad cuando está muy cerca,
+ * a dónde gira, si avanza (nunca retrocede solo), el tamaño ideal de cada objeto, la seguridad cuando está muy cerca,
  * los límites del control real, el orden de los ejes en el rc y la velocidad con un celular lento.
  *
  * Ejecutar: node --test tests/controlador.test.js
@@ -41,9 +41,21 @@ test('recuadro chico y centrado → avanza (fb > 0), sin girar ni subir', () => 
     assert.ok(cmd(cara(0.5, 0.5, 0.05)).fb > 0, 'con la cara chica también avanza');
 });
 
-test('recuadro grande → retrocede (fb < 0)', () => {
-    assert.ok(cmd(cuerpo(0.5, 0.5, 0.84)).fb < 0);
-    assert.ok(cmd(cara(0.5, 0.5, 0.2)).fb < 0);
+test('recuadro grande (más cerca que el ideal) → no retrocede: fb 0, pero sigue girando y subiendo/bajando', () => {
+    assert.equal(cmd(cuerpo(0.5, 0.5, 0.84)).fb, 0);
+    assert.equal(cmd(cara(0.5, 0.5, 0.2)).fb, 0);
+    const c = cmd(cara(0.2, 0.3, 0.3));
+    assert.equal(c.fb, 0);
+    assert.ok(c.yaw < 0, 'gira hacia la cara');
+    assert.ok(c.ud > 0, 'sube hacia la cara');
+});
+
+test('nunca retrocede solo, a ninguna distancia ni con ningún objetivo', () => {
+    for (let h = 0.02; h <= 1; h += 0.02) {
+        for (const ob of [cuerpo(0.5, 0.5, h), cara(0.5, 0.5, h), objeto('bottle', 0.5, 0.5, h), objeto('chair', 0.5, 0.5, h)]) {
+            assert.ok(cmd(ob).fb >= 0, `${ob.tipo}/${ob.clase} h=${h.toFixed(2)} fb=${cmd(ob).fb}`);
+        }
+    }
 });
 
 test('a la distancia ideal no avanza ni retrocede', () => {
@@ -69,11 +81,11 @@ test('objetivo perdido (o buscando, o confirmando) → todo en 0 (rc 0 0 0 0)', 
     assert.equal(Seguimiento.textoRc(Seguimiento.comandoControlReal(fuerte, 'perdido')), 'rc 0 0 0 0');
 });
 
-test('muy cerca (el recuadro ocupa casi toda la imagen) → retrocede, nunca avanza', () => {
-    const c = cmd(cuerpo(0.5, 0.5, 0.9));
-    assert.ok(c.fb <= -A.velMaxAvance / 2 + 1e-9, `fb ${c.fb}`);
-    const ancho = cmd({ ...objeto('chair', 0.5, 0.5, 0.5), w: 0.9 });
-    assert.ok(ancho.fb < 0, 'un recuadro muy ancho también es estar cerca');
+test('muy cerca (el recuadro ocupa casi toda la imagen) → ni avanza ni retrocede', () => {
+    assert.equal(cmd(cuerpo(0.5, 0.5, 0.9)).fb, 0);
+    // Una silla muy ancha aunque se vea baja (más chica que su ideal): está cerca, no avanza
+    const ancho = cmd({ ...objeto('chair', 0.5, 0.5, 0.3), w: 0.9 });
+    assert.equal(ancho.fb, 0, 'un recuadro muy ancho también es estar cerca');
 });
 
 test('recuadro cortado abajo (las piernas fuera) aunque se vea chico → no avanza', () => {
@@ -92,9 +104,9 @@ test('objetos: el tamaño ideal depende del objeto (una botella chica, una silla
     assert.ok(silla > 0.45 && silla <= 0.6, `silla ${silla}`);
     assert.equal(taza, 0.08, 'los muy chicos tienen un mínimo: no se acerca de más');
     assert.equal(Seguimiento.alturaIdealObjeto('auto-desconocido', A) > 0, true);
-    // Botella chica en la imagen → avanza; botella grande → retrocede
+    // Botella chica en la imagen → avanza; botella grande → queda en el lugar (no retrocede)
     assert.ok(cmd(objeto('bottle', 0.5, 0.5, 0.06)).fb > 0);
-    assert.ok(cmd(objeto('bottle', 0.5, 0.5, 0.35)).fb < 0);
+    assert.equal(cmd(objeto('bottle', 0.5, 0.5, 0.35)).fb, 0);
     // Una botella a su tamaño ideal no se mueve (con el ideal del cuerpo se habría acercado de más)
     assert.equal(cmd(objeto('bottle', 0.5, 0.5, botella)).fb, 0);
 });
