@@ -130,8 +130,10 @@ test('cambio de cara a cuerpo: sigue al mismo objetivo y usa el tamaño ideal de
     assert.equal(seg.selector.objetivo.tipo, 'cuerpo');
     assert.ok(Math.abs(seg.selector.objetivo.h - A.alturaObjetivo) < 1e-9, 'arranca el suavizado con el cuerpo');
     assert.equal(C.comandoDeseado(seg.selector.objetivo, A).fb, 0, 'con el cuerpo a su tamaño ideal tampoco');
-    // Si siguiera usando el tamaño de la cara, el cuerpo parecería "muy cerca" y retrocedería
-    assert.ok(C.comandoDeseado({ ...seg.selector.objetivo, tipo: 'cara' }, A).fb < 0);
+    // Si usara el tamaño ideal del cuerpo para una cara a su distancia, se acercaría de más
+    assert.ok(C.comandoDeseado({ ...seg.selector.objetivo, tipo: 'cuerpo', h: A.alturaObjetivoCara, w: A.alturaObjetivoCara }, A).fb > 0);
+    // Y con el tamaño de la cara para el cuerpo, el cuerpo parecería "muy cerca": queda en el lugar (nunca retrocede)
+    assert.equal(C.comandoDeseado({ ...seg.selector.objetivo, tipo: 'cara' }, A).fb, 0);
     // Y vuelve a la cara
     for (let i = 0; i < 3; i++) { seg.procesarDeteccion(candidatos([b], [f]), (t += 125)); seg.tickControl(t); }
     assert.equal(seg.selector.objetivo.tipo, 'cara');

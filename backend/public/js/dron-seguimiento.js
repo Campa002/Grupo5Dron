@@ -7,8 +7,9 @@
  *   → CANDIDATOS (a cada persona se le busca la cara: si se ve, el recuadro es la cara; si no, el cuerpo)
  *   → SELECTOR con las reglas de RAC: se confirma con 8 detecciones seguidas de 75 % o más y se pierde
  *     con 3 fallas en las últimas 5 (tocar un recuadro elige el objetivo)
- *   → CONTROLADOR (puro: yaw centra, throttle altura, pitch distancia por el tamaño del recuadro; nunca roll;
- *     el tamaño ideal es distinto para la cara y para el cuerpo)
+ *   → CONTROLADOR (puro: yaw centra, throttle altura, pitch solo hacia adelante si el recuadro es más chico que
+ *     el ideal; a la distancia ideal o más cerca, pitch 0: nunca retrocede solo; nunca roll;
+ *     el tamaño ideal es distinto para la cara, el cuerpo y cada objeto)
  *   → bucle de control a 15 Hz: último comando vigente, que vence y decae a 0 si la detección se atrasa,
  *     con aceleración gradual.
  *
@@ -52,9 +53,13 @@ const DronSeguimiento = (() => {
         ventanaReadquisicionMs: 5000,  // después de perderlo, solo se retoma algo cerca de donde estaba, durante este tiempo
         suavizadoPosicion: 0.5,        // EMA: peso de la detección nueva (0 = no se mueve, 1 = sin suavizado)
         suavizadoTamano: 0.3,
-        // Controlador
-        alturaObjetivo: 0.55,          // altura deseada del recuadro del CUERPO (fracción de la imagen): ~3 m
-        alturaObjetivoCara: 0.075,     // altura deseada del recuadro de la CARA: la misma distancia (~3 m)
+        // Controlador. Distancias con la cámara del Tello (ve ~1,05 m de alto a 1 m de distancia). Son el límite
+        // hasta donde se ACERCA: más cerca que eso se queda en el lugar (nunca retrocede solo).
+        // NO las bajes a 0: avanzaría hasta chocar a la persona.
+        alturaObjetivo: 0.75,          // altura deseada del recuadro del CUERPO (fracción de la imagen): ~2 m
+        alturaObjetivoCara: 0.11,      // altura deseada del recuadro de la CARA: ~1,7 m (la cara mide ~20 cm)
+        distanciaObjetoM: 1.5,         // un objeto se sigue a ~1,5 m: su tamaño ideal sale de su alto real (ALTURA_REAL_M)
+        alturaMaxSegura: 0.85,         // recuadro más alto o más ancho que esto: demasiado cerca → ni avanza ni retrocede
         zonaMuertaX: 0.05,
         zonaMuertaY: 0.07,
         zonaMuertaTamano: 0.05,
@@ -73,7 +78,9 @@ const DronSeguimiento = (() => {
         alturaMinCm: 80,
         alturaMaxCm: 250,
         bateriaMin: 30,
-        fpsMinReal: 4,
+        fpsMinReal: 3,                 // con menos detecciones por segundo no se mueve el dron
+        fpsPlenoReal: 4,               // de 3 a 4 se mueve, pero más despacio (los límites se achican: factorVelocidad)
+        anchoAnalisisLiviano: 320,     // si el celular no llega a fpsPlenoReal, se analiza una imagen más chica
         // "Mis objetos": rendimiento en el celular (no editables)
         maxComparar: 3,                // como mucho 3 candidatos comparados por cuadro (buscando)
         reverificarMs: 1000,           // siguiendo: se vuelve a comparar el objetivo cada ~1 s
@@ -87,7 +94,7 @@ const DronSeguimiento = (() => {
     const LIMITES_CONTROL_REAL = Object.freeze({
         yaw: 0.20,         // girar: como mucho 20 de 100
         ud: 0.15,          // subir y bajar: como mucho 15
-        fb: 0.15,          // avanzar y retroceder: como mucho 15
+        fb: 0.15,          // avanzar: como mucho 15 (el seguimiento nunca retrocede)
         zonaMuerta: 0.04,  // por debajo de 4 se manda 0 (para que no tiemble)
     });
 
@@ -105,8 +112,9 @@ const DronSeguimiento = (() => {
         confirmacionVentana:  { grupo: 'Reglas (como RAC)', etiqueta: 'Detecciones seguidas para confirmar', unidad: '', min: 2, max: 20, paso: 1 },
         perdidaVentana:       { grupo: 'Reglas (como RAC)', etiqueta: 'Ventana para darlo por perdido', unidad: 'detecciones', min: 2, max: 15, paso: 1 },
         perdidaMinimo:        { grupo: 'Reglas (como RAC)', etiqueta: 'Fallas dentro de la ventana para perderlo', unidad: '', min: 1, max: 15, paso: 1 },
-        alturaObjetivo:       { grupo: 'Control', etiqueta: 'Distancia objetivo: alto del cuerpo', unidad: '% del alto', escala: 100, min: 0.15, max: 0.9, paso: 0.05 },
-        alturaObjetivoCara:   { grupo: 'Control', etiqueta: 'Distancia objetivo: alto de la cara', unidad: '% del alto', escala: 100, min: 0.03, max: 0.4, paso: 0.005 },
+        alturaObjetivo:       { grupo: 'Control', etiqueta: 'Hasta dónde se acerca: alto del cuerpo (más cerca, queda quieto)', unidad: '% del alto', escala: 100, min: 0.15, max: 0.9, paso: 0.05 },
+        alturaObjetivoCara:   { grupo: 'Control', etiqueta: 'Hasta dónde se acerca: alto de la cara (más cerca, queda quieto)', unidad: '% del alto', escala: 100, min: 0.03, max: 0.4, paso: 0.005 },
+        distanciaObjetoM:     { grupo: 'Control', etiqueta: 'Hasta dónde se acerca a un objeto (más cerca, queda quieto)', unidad: 'm', min: 1, max: 4, paso: 0.25 },
         gananciaYaw:          { grupo: 'Control', etiqueta: 'Ganancia de giro', unidad: '', min: 0, max: 2, paso: 0.05 },
         gananciaAltura:       { grupo: 'Control', etiqueta: 'Ganancia de altura', unidad: '', min: 0, max: 2, paso: 0.05 },
         gananciaDistancia:    { grupo: 'Control', etiqueta: 'Ganancia de distancia', unidad: '', min: 0, max: 2, paso: 0.05 },
@@ -163,11 +171,16 @@ const DronSeguimiento = (() => {
             for (const [k, v] of Object.entries(datos)) {
                 if (typeof AJUSTES_POR_DEFECTO[k] === 'number' && Number.isFinite(Number(v))) limpios[k] = Number(v);
             }
+            // Valores por defecto viejos guardados (seguía a ~3 m y pedía 4 por segundo): se usan los nuevos
+            for (const [k, viejo] of Object.entries(AJUSTES_VIEJOS)) if (limpios[k] === viejo) delete limpios[k];
             return limpios;
         } catch (_) {
             return {};
         }
     }
+
+    // Por defecto hasta diciembre: si quedaron guardados así, se toman los nuevos
+    const AJUSTES_VIEJOS = Object.freeze({ alturaObjetivo: 0.55, alturaObjetivoCara: 0.075, fpsMinReal: 4 });
 
     function ajustesActuales(extra = {}) {
         return { ...AJUSTES_POR_DEFECTO, ...leerAjustesGuardados(), ...extra };
@@ -228,6 +241,33 @@ const DronSeguimiento = (() => {
     });
 
     const mayuscula = t => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+
+    // Alto que ve la cámara del Tello a 1 m (≈ 82,6° en diagonal, imagen 4:3 → ≈ 55,6° en vertical: 2·tan(27,8°))
+    const ALTO_VISIBLE_POR_M = 1.055;
+
+    /** Alto real aproximado (m) de los objetos de COCO-SSD, para saber a qué tamaño de recuadro está a la distancia buscada. */
+    const ALTURA_REAL_M = Object.freeze({
+        bicycle: 1.0, car: 1.5, motorcycle: 1.1, bus: 3.0, truck: 3.0, boat: 1.0, 'traffic light': 1.0, 'fire hydrant': 0.8,
+        'stop sign': 0.75, 'parking meter': 1.3, bench: 0.8, bird: 0.2, cat: 0.3, dog: 0.5, horse: 1.6, sheep: 0.9, cow: 1.4,
+        backpack: 0.45, umbrella: 0.9, handbag: 0.3, tie: 0.5, suitcase: 0.6, frisbee: 0.25, skis: 1.6, snowboard: 1.5,
+        'sports ball': 0.22, kite: 0.8, 'baseball bat': 0.85, 'baseball glove': 0.3, skateboard: 0.8, surfboard: 1.8,
+        'tennis racket': 0.68, bottle: 0.25, 'wine glass': 0.18, cup: 0.1, fork: 0.19, knife: 0.22, spoon: 0.17, bowl: 0.08,
+        banana: 0.2, apple: 0.08, sandwich: 0.1, orange: 0.08, broccoli: 0.15, carrot: 0.18, 'hot dog': 0.15, pizza: 0.3,
+        donut: 0.1, cake: 0.15, chair: 0.9, couch: 0.85, 'potted plant': 0.5, bed: 0.6, 'dining table': 0.75, toilet: 0.75,
+        tv: 0.6, laptop: 0.25, mouse: 0.1, remote: 0.18, keyboard: 0.15, 'cell phone': 0.15, microwave: 0.3, oven: 0.6,
+        toaster: 0.2, sink: 0.2, refrigerator: 1.7, book: 0.24, clock: 0.3, vase: 0.3, scissors: 0.2, 'teddy bear': 0.35,
+        'hair drier': 0.25, toothbrush: 0.19,
+    });
+    const ALTURA_REAL_DESCONOCIDA_M = 0.4;
+
+    /**
+     * Alto ideal del recuadro de un objeto (fracción de la imagen) para quedar a a.distanciaObjetoM.
+     * Entre 0,08 (objetos muy chicos: no se acerca de más) y 0,6 (objetos grandes: no los "tapa").
+     */
+    function alturaIdealObjeto(clase, a) {
+        const h = ALTURA_REAL_M[clase] ?? ALTURA_REAL_DESCONOCIDA_M;
+        return limitar(h / (ALTO_VISIBLE_POR_M * a.distanciaObjetoM), 0.08, 0.6);
+    }
 
     /** Nombre en español para mostrar ("Persona", "Botella"). */
     function nombreEspanol(clase) {
@@ -329,17 +369,32 @@ const DronSeguimiento = (() => {
             const ey = zonaMuerta(0.5 - ob.cy, a.zonaMuertaY);
             const ud = cortado ? 0 : limitar(ey * 2 * a.gananciaAltura, -a.velMaxAltura, a.velMaxAltura);
 
-            // Distancia → pitch, por la altura del recuadro (chico = lejos → avanzar; grande = cerca → retroceder)
+            // Distancia → pitch, por la altura del recuadro: chico = lejos → avanza despacio hasta el tamaño ideal.
+            // A la distancia ideal o más cerca → 0: se queda en el lugar (sigue girando y subiendo/bajando).
+            // NUNCA retrocede solo: si la persona se acerca, se aleja ella o se toca Detener seguimiento.
+            // Va acá, en el código, y no en un ajuste: no depende de lo guardado en el teléfono.
             const ideal = Controlador.alturaIdeal(ob, a);
             const eh = zonaMuerta(ideal - ob.h, a.zonaMuertaTamano * (ideal / a.alturaObjetivo));
-            const fb = limitar((eh / ideal) * a.gananciaDistancia, -a.velMaxAvance, a.velMaxAvance);
+            let fb = limitar((eh / ideal) * a.gananciaDistancia, 0, a.velMaxAvance);
+
+            // Seguridad: con el recuadro cortado arriba o abajo el tamaño no es confiable (puede estar más cerca
+            // de lo que parece), y si ocupa demasiado de la imagen está muy cerca: ni avanza ni retrocede.
+            if (cortado || Controlador.demasiadoCerca(ob, a)) fb = 0;
+            if (!(fb > 0)) fb = 0; // también NaN y -0
 
             return { yaw, ud, fb };
         },
 
-        /** Alto ideal del recuadro: el de la cara si se sigue la cara; si no, el del cuerpo (u objeto). */
+        /** Alto ideal del recuadro: la cara, el cuerpo o, si es un objeto, según su alto real (alturaIdealObjeto). */
         alturaIdeal(ob, a) {
-            return ob.tipo === 'cara' ? a.alturaObjetivoCara : a.alturaObjetivo;
+            if (ob.tipo === 'cara') return a.alturaObjetivoCara;
+            if (ob.tipo === 'objeto' || (ob.clase && ob.clase !== 'person')) return alturaIdealObjeto(ob.clase, a);
+            return a.alturaObjetivo;
+        },
+
+        /** true si el recuadro ocupa demasiado de la imagen (alto o ancho): el objetivo está muy cerca. */
+        demasiadoCerca(ob, a) {
+            return ob.h >= a.alturaMaxSegura || (ob.w || 0) >= a.alturaMaxSegura;
         },
 
         /**
@@ -370,17 +425,29 @@ const DronSeguimiento = (() => {
     /**
      * Pasa el comando del seguidor por los límites del control real.
      * Sin objetivo (buscando, confirmando o perdido) → todo en 0: el dron queda quieto (rc 0 0 0 0).
-     * Nunca roll. Por debajo de la zona muerta, 0.
+     * Nunca roll. Nunca retrocede (fb negativo → 0, por si algo lo calculara mal). Por debajo de la zona muerta, 0.
      * @returns {{lr:number, fb:number, ud:number, yaw:number}}
      */
-    function comandoControlReal(cmd, estado, lim = LIMITES_CONTROL_REAL) {
+    function comandoControlReal(cmd, estado, lim = LIMITES_CONTROL_REAL, escala = 1) {
         const conObjetivo = estado === 'siguiendo' || estado === 'perdiendo';
+        // escala (0 a 1) solo achica los límites (celular lento: factorVelocidad); nunca los agranda
+        const e = Number.isFinite(escala) ? limitar(escala, 0, 1) : 1;
         const eje = (v, max) => {
             if (!conObjetivo || !Number.isFinite(v)) return 0;
-            const x = limitar(v, -max, max);
+            const x = limitar(v, -max * e, max * e);
             return Math.abs(x) < lim.zonaMuerta ? 0 : x;
         };
-        return { lr: 0, fb: eje(cmd?.fb, lim.fb), ud: eje(cmd?.ud, lim.ud), yaw: eje(cmd?.yaw, lim.yaw) };
+        return { lr: 0, fb: Math.max(0, eje(cmd?.fb, lim.fb)), ud: eje(cmd?.ud, lim.ud), yaw: eje(cmd?.yaw, lim.yaw) };
+    }
+
+    /**
+     * Con un celular lento el dron se mueve más despacio: con fpsPlenoReal detecciones por segundo o más, 1;
+     * entre fpsMinReal y fpsPlenoReal, proporcional (a 3 por segundo, 0,75 de los límites); con menos, 0
+     * (igual no se cumplen las condiciones).
+     */
+    function factorVelocidad(fps, a) {
+        if (!(fps >= a.fpsMinReal)) return 0;
+        return fps >= a.fpsPlenoReal ? 1 : limitar(fps / a.fpsPlenoReal, 0, 1);
     }
 
     /** Texto del comando como lo recibe el Tello: "rc roll pitch throttle yaw" (de -100 a 100). */
@@ -1122,6 +1189,7 @@ const DronSeguimiento = (() => {
             if (!this.modeloCargado || this.activo) return;
             // Los ajustes se releen al activar: lo que se cambie en Config. del dron vale desde la próxima activación
             this.ajustes = ajustesActuales(this._ajustesExtra);
+            if (this._liviano) this.ajustes.anchoAnalisis = Math.min(this.ajustes.anchoAnalisis, this.ajustes.anchoAnalisisLiviano);
             this.vision.a = this.ajustes;
             this.seguidor = new Seguidor(this.ajustes, new Selector(this.ajustes, this._meta()));
             this.registro = [];
@@ -1158,6 +1226,9 @@ const DronSeguimiento = (() => {
                 backend: this.vision.backend,
                 conCaras: this.vision.conCaras,
                 fps: Math.round(this._fps * 10) / 10,
+                // Cuánto de los límites usa el control (1 = todo; menos con un celular lento)
+                velocidad: factorVelocidad(this._fps, this.ajustes),
+                liviano: !!this._liviano,
                 inferenciaMs: this._msInferencia === null ? null : Math.round(this._msInferencia),
                 edadMs: s?.ultimaVista ? Math.round(ahora - s.ultimaVista) : null,
                 comando: this.seguidor ? { ...this.seguidor.comando } : { yaw: 0, ud: 0, fb: 0 },
@@ -1285,6 +1356,14 @@ const DronSeguimiento = (() => {
                     this._fps = this._fps ? 0.8 * this._fps + 0.2 * fpsInst : fpsInst;
                 }
                 this._tUltimaInferencia = t;
+                // Celular lento: si después de 3 s no llega a fpsPlenoReal, se analiza una imagen más chica
+                // (menos trabajo para la placa de video). Queda así hasta salir de la cabina.
+                const a = this.ajustes;
+                if (!this._liviano && t - this._tActivacion > 3000 && this._fps > 0 && this._fps < a.fpsPlenoReal
+                    && a.anchoAnalisis > a.anchoAnalisisLiviano) {
+                    this._liviano = true;
+                    a.anchoAnalisis = a.anchoAnalisisLiviano;
+                }
             } catch (e) {
                 console.warn('[Seguimiento] Error en la detección:', e?.message || e);
             }
@@ -1536,7 +1615,7 @@ const DronSeguimiento = (() => {
     function describirComando(cmd) {
         const partes = [];
         const umbral = 0.03;
-        if (Math.abs(cmd.fb) >= umbral) partes.push(cmd.fb > 0 ? 'avanzaría' : 'retrocedería');
+        if (cmd.fb >= umbral) partes.push('avanzaría'); // el seguimiento nunca retrocede
         if (Math.abs(cmd.yaw) >= umbral) partes.push(cmd.yaw > 0 ? 'giraría a la derecha' : 'giraría a la izquierda');
         if (Math.abs(cmd.ud) >= umbral) partes.push(cmd.ud > 0 ? 'subiría' : 'bajaría');
         return partes.length ? partes.join(', ') : 'se quedaría quieto';
@@ -1697,6 +1776,9 @@ const DronSeguimiento = (() => {
     Seguimiento.nombreEspanol = nombreEspanol;
     Seguimiento.clasesParaSeguir = clasesParaSeguir;
     Seguimiento.comandoControlReal = comandoControlReal;
+    Seguimiento.factorVelocidad = factorVelocidad;
+    Seguimiento.alturaIdealObjeto = alturaIdealObjeto;
+    Seguimiento.ALTURA_REAL_M = ALTURA_REAL_M;
     Seguimiento.textoRc = textoRc;
     Seguimiento.condicionesControlReal = condicionesControlReal;
     Seguimiento.conclusionDiagnostico = conclusionDiagnostico;

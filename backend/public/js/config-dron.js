@@ -200,6 +200,8 @@ const ConfigDron = (() => {
             <p class="small text-body-secondary">
                 Se guardan en este teléfono y se aplican la próxima vez que inicies el seguimiento.
                 En el piso, el seguimiento solo marca el objetivo; en vuelo, Seguir persona o Seguir objeto mueven el dron.
+                Si el objetivo está lejos se acerca despacio hasta la distancia de abajo; si está más cerca, queda en el lugar
+                (gira y sube o baja para mirarlo, pero nunca retrocede solo).
             </p>
             ${Object.entries(grupos).map(([grupo, campos]) => `
                 <fieldset class="border rounded p-3 mb-3">

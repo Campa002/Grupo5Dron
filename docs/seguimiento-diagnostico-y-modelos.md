@@ -44,5 +44,5 @@ Comparación de COCO-SSD lite (el que usamos) con un YOLO chico exportado a Tens
 - Se **confirma** con 8 detecciones seguidas que cuentan, del mismo candidato ("Confirmando n/8").
 - Se **pierde** con 3 fallas en las últimas 5 (falla: no aparece o no llega al 75 %). Perdido = el dron quieto (`rc 0 0 0 0`).
 - Después de perderlo, solo se retoma algo cerca de donde estaba durante 5 s; si no, hay que volver a elegir (Iniciar seguimiento o tocar un recuadro). En "Mis objetos" se lo busca en cualquier lugar.
-- Tamaño ideal del recuadro para unos 3 m de distancia: 7,5 % del alto de la imagen si es la **cara**, 55 % si es el **cuerpo** (se ajustan en Config. Dron, modo técnico).
+- Tamaño ideal del recuadro (hasta dónde se acerca): 11 % del alto de la imagen si es la **cara** (~1,7 m), 75 % si es el **cuerpo** (~2 m) y, para un objeto, el que da 1,5 m según su alto real (se ajustan en Config. Dron, modo técnico). Más chico que el ideal: avanza despacio. Igual o más grande: se queda en el lugar (sigue girando y subiendo o bajando). **Nunca retrocede solo** (4/12): está en el código, no depende de los ajustes guardados.
 - Todo esto está probado con recorridos inventados en `tests/rac.test.js`, `tests/seguimiento.test.js` y `tests/control-real.test.js`.

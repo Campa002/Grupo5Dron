@@ -19,14 +19,22 @@ const DronAdaptadores = (() => {
     // 0. CONTRATO CON EL PLUGIN NATIVO (fuente de verdad: DronNativePlugin.java)
     // ============================================================
     //  Todo lo que va al Tello (comandos, rc y emergency) sale de UN solo socket con el mismo puerto local.
-    //  enviarComando({host, puerto, mensaje, timeoutMs}) -> {respuesta, puertoLocal, desde?, error?}
-    //      (nunca rechaza: si no hay respuesta, respuesta = 'timeout'; si se canceló la espera, 'cancelado')
+    //  enviarComando({host, puerto, mensaje, timeoutMs}) -> {respuesta, puertoLocal, desde?, error?, causa?}
+    //      (nunca rechaza: si no hay respuesta, respuesta = 'timeout'; si se canceló la espera, 'cancelado';
+    //       causa: 'timeout' | 'cancelado' | 'puerto' (no se pudo abrir un puerto local) | 'envio')
     //  enviarSinRespuesta({host, puerto, mensaje})       -> {enviado}     (para rc y emergency)
     //  cancelarEsperas({comando?})                        -> {canceladas}  (sin comando: todas)
     //  iniciarEscucha({puerto}) / detenerEscucha({puerto})
-    //  vincularRedWifi() -> {vinculada, motivo, red}      red: 'wifi' | 'datos' | 'ninguna' | 'otra'
+    //  vincularRedWifi() -> {vinculada, motivo, red, causa, ipLocal, esRedTello, vpn}
+    //      red: 'wifi' | 'datos' | 'ninguna' | 'otra'; causa: '' | 'sin_red' | 'vpn'
+    //      (la red del Tello es la WiFi donde el celular tiene una dirección 192.168.10.x)
     //  pantallaCompleta({activa}) -> {}                   sin barras de Android y acostado, o como estaba
-    //  info() -> {version, sdkAndroid, redVinculada, red, puertoLocalComandos}
+    //  info() -> {version, sdkAndroid, redVinculada, red, puertoLocalComandos, ipLocal, vpn, ultimoError}
+    //  diagnostico() -> {version, sdkAndroid, modelo, nombreWifi, redes:[{tipo, ip, internet, primerPlano, elegida}],
+    //      vpn, redVinculada, ipLocal, esRedTello, bindProceso, pedidoDeRed,
+    //      socketComandos:{abierto, puertoLocal, puertoPreferido, puertoPreferidoOcupado, vinculadoAlWifi, errorPuerto, errorVinculo},
+    //      escuchas:[{puerto, errorVinculo}], errores:[...], ultimoError}   (desde la 2.4.0)
+    //  cerrarConexion() -> {}                             cierra el socket de comandos y suelta la red
     //  Eventos: 'telemetria' {raw, puerto},
     //           'videoPaquete' {data (base64), tamano, paquetes, perdida, perdidasTotales} y
     //           'respuestaUdp' {texto, desde, puertoLocal, comando, sinEspera} (cada respuesta que llega del dron)
@@ -50,9 +58,9 @@ const DronAdaptadores = (() => {
             try {
                 const r = await this._plugin().enviarComando({ host, puerto, mensaje, timeoutMs });
                 const respuesta = String(r?.respuesta ?? '').trim();
-                return { respuesta: respuesta || 'sin respuesta', error: r?.error || null, puertoLocal: r?.puertoLocal ?? null, desde: r?.desde || null };
+                return { respuesta: respuesta || 'sin respuesta', error: r?.error || null, causa: r?.causa || null, puertoLocal: r?.puertoLocal ?? null, desde: r?.desde || null };
             } catch (e) {
-                return { respuesta: 'error', error: e?.message || String(e), puertoLocal: null, desde: null };
+                return { respuesta: 'error', error: e?.message || String(e), causa: 'plugin', puertoLocal: null, desde: null };
             }
         },
 
@@ -81,12 +89,22 @@ const DronAdaptadores = (() => {
             try {
                 return await this._plugin().vincularRedWifi();
             } catch (e) {
-                return { vinculada: false, motivo: e?.message || String(e) };
+                return { vinculada: false, motivo: e?.message || String(e), causa: 'plugin' };
             }
         },
 
         info() {
             return this._plugin().info();
+        },
+
+        /** Todo lo que sabe el plugin (redes, socket, últimos errores). null si no hay plugin o es viejo. */
+        async diagnostico() {
+            try { return await this._plugin().diagnostico(); } catch (_) { return null; }
+        },
+
+        /** Cierra el socket de comandos y suelta la red del Tello (al salir de la cabina). */
+        async cerrarConexion() {
+            try { await this._plugin().cerrarConexion(); } catch (_) { /* plugin viejo o sin plugin */ }
         },
 
         /** Pantalla completa acostada (true) o normal (false). Si el plugin es viejo, no hace nada. */
@@ -114,6 +132,70 @@ const DronAdaptadores = (() => {
     }
 
     /**
+     * Mensaje simple (una línea) para cuando no se pudo conectar, según la causa real.
+     * Pura: la usan la cabina y Prueba Tello, y la prueban tests/conexion.test.js.
+     * @param {{sinPlugin?:boolean, faltaPlugin?:boolean, red?:Object, comando?:Object, diag?:Object}} d
+     *   red: lo que devolvió vincularRedWifi(); comando: el último resultado de "command"; diag: diagnostico()
+     * @returns {{causa:string, mensaje:string}}
+     */
+    function causaDeConexion({ sinPlugin = false, faltaPlugin = false, red = null, comando = null, diag = null } = {}) {
+        if (sinPlugin) {
+            return faltaPlugin
+                ? { causa: 'sin_plugin', mensaje: 'Falta el plugin nativo del dron en esta app. Instalá de nuevo el APK del dron.' }
+                : { causa: 'navegador', mensaje: 'Para manejar el dron hace falta la app instalada en el celular.' };
+        }
+        const vpn = !!(red?.vpn || diag?.vpn);
+        const ip = red?.ipLocal || diag?.ipLocal || '';
+        const ocupado = diag?.socketComandos?.puertoPreferidoOcupado;
+        if (comando?.causa === 'puerto') {
+            return { causa: 'puerto', mensaje: 'El puerto 8889 está ocupado y no se pudo abrir otro. Cerrá la app del todo y volvé a abrirla.' };
+        }
+        if (red && !red.vinculada) {
+            if (red.causa === 'vpn' || vpn) {
+                return { causa: 'vpn', mensaje: 'Hay una VPN prendida (por ejemplo, "Wi-Fi seguro" de Samsung) y no deja hablar con el dron. Apagala y tocá Reconectar.' };
+            }
+            return { causa: 'sin_red', mensaje: 'No se encontró la red del Tello. Conectá el WiFi del celular a TELLO-… y tocá Reconectar.' };
+        }
+        if (ip && !ip.startsWith('192.168.10.')) {
+            return { causa: 'otra_red', mensaje: `El celular está en otro WiFi (${ip}), no en el del Tello. Conectalo a TELLO-… y tocá Reconectar.` };
+        }
+        if (comando?.causa === 'envio') {
+            return { causa: 'envio', mensaje: 'No se pudo mandar nada al dron por el WiFi. Apagá y prendé el WiFi del celular y tocá Reconectar.' };
+        }
+        if (vpn) {
+            return { causa: 'vpn', mensaje: 'Hay una VPN prendida (por ejemplo, "Wi-Fi seguro" de Samsung) y no deja hablar con el dron. Apagala y tocá Reconectar.' };
+        }
+        return {
+            causa: 'sin_respuesta',
+            mensaje: 'El dron no respondió a "command". Apagalo y prendelo, esperá que la luz parpadee y tocá Reconectar.'
+                + (ocupado ? ` (El puerto 8889 estaba ocupado: se usó el ${diag.socketComandos.puertoLocal}.)` : ''),
+        };
+    }
+
+    /** Texto del diagnostico() del plugin, para "Copiar informe" y "Copiar registro de comandos". */
+    function textoDiagnostico(d) {
+        if (!d) return ['Plugin: sin diagnóstico (no hay plugin o es anterior a la 2.4.0).'];
+        const sc = d.socketComandos || {};
+        const si = v => (v ? 'sí' : 'no');
+        const lineas = [
+            `Plugin DronNative v${d.version} · Android SDK ${d.sdkAndroid} · ${d.modelo || ''}`.trim(),
+            `WiFi: ${d.nombreWifi || 'sin dato'} · IP del celular en la red elegida: ${d.ipLocal || 'ninguna'} (${d.esRedTello ? 'es la red del Tello' : 'NO es 192.168.10.x'})`,
+            `Red vinculada: ${si(d.redVinculada)} · toda la app usa esa red: ${si(d.bindProceso)} · pedido de red activo: ${si(d.pedidoDeRed)} · VPN: ${si(d.vpn)}`,
+            `Socket de comandos: ${sc.abierto ? `abierto en el puerto ${sc.puertoLocal}` : 'cerrado'} · puerto ${sc.puertoPreferido} ocupado: ${si(sc.puertoPreferidoOcupado)} · vinculado al WiFi: ${si(sc.vinculadoAlWifi)}`,
+        ];
+        if (sc.errorPuerto) lineas.push(`  Error del puerto: ${sc.errorPuerto}`);
+        if (sc.errorVinculo) lineas.push(`  Error al vincular: ${sc.errorVinculo}`);
+        lineas.push(`Escuchas: ${(d.escuchas || []).map(e => `${e.puerto}${e.errorVinculo ? ` (sin vincular: ${e.errorVinculo})` : ''}`).join(', ') || 'ninguna'}`);
+        lineas.push('Redes del celular:');
+        for (const r of d.redes || []) {
+            lineas.push(`  - ${r.tipo}${r.ip ? ` ${r.ip}` : ''} · internet: ${si(r.internet)}${r.primerPlano === undefined ? '' : ` · primer plano: ${si(r.primerPlano)}`}${r.elegida ? ' · ELEGIDA' : ''}`);
+        }
+        lineas.push(`Último error del plugin: ${d.ultimoError || 'ninguno'}`);
+        if ((d.errores || []).length) lineas.push('Errores del plugin:', ...d.errores.map(e => `  ${e}`));
+        return lineas;
+    }
+
+    /**
      * Unifica los nombres de campos que pueden venir de la API, de la caché o del perfil por defecto.
      */
     function normalizarPerfil(perfil) {
@@ -132,6 +214,9 @@ const DronAdaptadores = (() => {
     }
 
     const esperar = ms => new Promise(r => setTimeout(r, ms));
+    // Conexión: intentos de "command" y cuánto se espera cada respuesta
+    const INTENTOS_COMMAND = 3;
+    const ESPERA_COMMAND_MS = 3000;
     const limitar = (v, min, max) => Math.max(min, Math.min(max, v));
 
     // ============================================================
@@ -402,6 +487,9 @@ const DronAdaptadores = (() => {
             this.registro = [];
             this.videoBytes = 0;
             this.videoPerdidas = 0;
+            // Último resultado completo de un comando con respuesta y causa de la última falla de conexión
+            this.ultimoResultado = null;
+            this.ultimaCausa = null;
         }
 
         _registrar(texto) {
@@ -421,7 +509,9 @@ const DronAdaptadores = (() => {
             this.comandosEnCurso++;
             this._registrar(`TX "${cmd}"`);
             try {
-                const { respuesta, error, puertoLocal } = await DronNativo.enviarComando(this.ip, this.puertoComando, cmd, timeoutMs);
+                const r = await DronNativo.enviarComando(this.ip, this.puertoComando, cmd, timeoutMs);
+                const { respuesta, error, puertoLocal } = r;
+                this.ultimoResultado = { comando: cmd, ...r };
                 this._registrar(`Resultado de "${cmd}": "${respuesta}"${error ? ` (${error})` : ''}${puertoLocal ? ` · puerto local ${puertoLocal}` : ''}`);
                 return respuesta;
             } finally {
@@ -465,37 +555,68 @@ const DronAdaptadores = (() => {
 
         async conectar() {
             if (!DronNativo.disponible()) {
-                throw new Error('Para manejar el dron hace falta la app instalada en el celular.');
+                const { causa, mensaje } = causaDeConexion({ sinPlugin: true, faltaPlugin: Plataforma.faltaPlugin });
+                this.ultimaCausa = causa;
+                throw Object.assign(new Error(mensaje), { causa });
             }
             await this._liberarRecursos();
+            this.ultimaCausa = null;
 
-            // 1. Forzar el uso del WiFi del Tello aunque no tenga internet (y aunque estén prendidos los datos)
-            const red = await DronNativo.vincularRedWifi();
-            this.redVinculada = !!red?.vinculada;
-            this.red = red?.red || null;
-            this._registrar(`Red: ${this.red || 'sin dato'} (${red?.vinculada ? 'vinculada' : 'sin vincular'}: ${red?.motivo || 'sin motivo'})`);
-
-            // 2. Escuchar telemetría ANTES de "command" para no perder los primeros paquetes
+            // Telemetría y respuestas: los oyentes van ANTES de "command" para no perder los primeros paquetes
             this._oyentesNativos.push(DronNativo.escuchar(DronNativo.EVENTO_TELEMETRIA, (d) => this.procesarStringEstado(d?.raw)));
             // Cada respuesta que llega del dron, con su puerto (para el registro del modo técnico)
             this._oyentesNativos.push(DronNativo.escuchar(DronNativo.EVENTO_RESPUESTA, (d) => {
                 const para = d?.comando ? `para "${d.comando}"` : 'sin comando esperando';
                 this._registrar(`RX "${d?.texto}" de ${d?.desde} → puerto local ${d?.puertoLocal} (${para})`);
             }));
-            await this._abrirEscucha(this.puertoEstado);
 
-            // 3. Modo SDK: hasta 2 intentos
+            // Hasta 3 intentos. En cada uno se vuelve a pedir la red del Tello (si el WiFi se reconectó o
+            // Android todavía no lo dejaba usar, el plugin recrea el socket vinculado a la red nueva).
+            let red = null;
             let resp = '';
-            for (let intento = 0; intento < 2 && !esOk(resp); intento++) {
-                resp = await this.enviarComando('command', 3000);
+            for (let intento = 1; intento <= INTENTOS_COMMAND && !esOk(resp); intento++) {
+                if (intento > 1) await esperar(500);
+                // 1. Forzar el uso del WiFi del Tello aunque no tenga internet (y aunque estén prendidos los datos)
+                red = await DronNativo.vincularRedWifi();
+                this.redVinculada = !!red?.vinculada;
+                this.red = red?.red || null;
+                this._registrar(`Intento ${intento}: red ${this.red || 'sin dato'}${red?.ipLocal ? ` (${red.ipLocal})` : ''}, ${red?.vinculada ? 'vinculada' : 'sin vincular'}: ${red?.motivo || 'sin motivo'}`);
+
+                // 2. Escuchar telemetría (8890) ya vinculada a esa red y ANTES de "command"
+                if (!this._escuchasAbiertas.has(this.puertoEstado)) {
+                    try {
+                        await this._abrirEscucha(this.puertoEstado);
+                    } catch (e) {
+                        await this._liberarRecursos();
+                        this.ultimaCausa = 'puerto_telemetria';
+                        throw Object.assign(new Error(`No se pudo abrir el puerto ${this.puertoEstado} para recibir los datos del dron. Cerrá la app del todo y volvé a abrirla.`),
+                            { causa: 'puerto_telemetria', detalle: e?.message || String(e) });
+                    }
+                }
+
+                // 3. Modo SDK
+                resp = await this.enviarComando('command', ESPERA_COMMAND_MS);
+                if (this.ultimoResultado?.causa === 'puerto') break; // no hay puerto: reintentar no sirve
             }
             this.ultimaRespuestaCommand = resp;
             if (!esOk(resp)) {
+                const diag = await DronNativo.diagnostico();
+                const comando = this.ultimoResultado;
                 await this._liberarRecursos();
-                // Para el usuario, qué hacer; el detalle técnico (lo muestra el modo técnico) en .detalle
-                const ayudaDatos = this.red === 'datos' ? ' Si no anda, apagá los datos móviles.' : '';
-                const err = new Error(`No se encuentra el dron. Prendelo y conectá el celular a su WiFi (TELLO-…).${ayudaDatos}`);
-                err.detalle = `respuesta: "${resp}"${this.redVinculada ? '' : `; la red WiFi no se pudo vincular: ${red?.motivo || 'sin motivo'}`}`;
+                // Que "Reconectar" empiece de cero: socket nuevo y pedido de red nuevo
+                await DronNativo.cerrarConexion();
+                const { causa, mensaje } = causaDeConexion({ red, comando, diag });
+                this.ultimaCausa = causa;
+                this._registrar(`No conectó (${causa}): ${mensaje}`);
+                const err = new Error(mensaje);
+                err.causa = causa;
+                // El detalle técnico lo muestra el modo técnico
+                err.detalle = [
+                    `respuesta: "${resp}"${comando?.error ? ` (${comando.error})` : ''}`,
+                    `red: ${this.red || 'sin dato'}${red?.ipLocal ? ` ${red.ipLocal}` : ''} ${this.redVinculada ? 'vinculada' : `sin vincular (${red?.motivo || 'sin motivo'})`}`,
+                    comando?.puertoLocal ? `puerto local ${comando.puertoLocal}` : '',
+                    diag?.ultimoError ? `último error del plugin: ${diag.ultimoError}` : '',
+                ].filter(Boolean).join('; ');
                 throw err;
             }
 
@@ -571,6 +692,8 @@ const DronAdaptadores = (() => {
 
         async desconectar() {
             await this._liberarRecursos();
+            // Cierra el socket de comandos y suelta la red: al volver, la cabina empieza de cero
+            await DronNativo.cerrarConexion();
             await super.desconectar();
         }
 
@@ -694,9 +817,14 @@ const DronAdaptadores = (() => {
         crearAdaptador,
         normalizarPerfil,
         esOk,
+        causaDeConexion,
+        textoDiagnostico,
         DronNativo,
         DroneAdapter,
         SimulatorDroneAdapter,
         TelloAdapter,
     };
 })();
+
+// En Node (pruebas automáticas) se exporta como módulo; en el navegador queda como global
+if (typeof module !== 'undefined' && module.exports) module.exports = DronAdaptadores;
