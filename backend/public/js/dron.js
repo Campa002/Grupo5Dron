@@ -720,7 +720,8 @@ const Dron = (() => {
             if (!_controlReal) _soltarMandos(); // empieza a mover el dron: ningún botón ni joystick queda apretado
             _controlReal = true;
             _seguimiento.controlReal = true;
-            const ejes = DronSeguimiento.comandoControlReal(cmd, info.estado);
+            // Con un celular lento (de 3 a 4 detecciones por segundo) los límites se achican: info.velocidad < 1
+            const ejes = DronSeguimiento.comandoControlReal(cmd, info.estado, DronSeguimiento.LIMITES_CONTROL_REAL, info.velocidad ?? 1);
             a.actualizarEjes(ejes);
             textoComando = `Mandando al dron: ${DronSeguimiento.textoRc(ejes)}`;
             const sigue = info.estado === 'siguiendo' || info.estado === 'perdiendo';
