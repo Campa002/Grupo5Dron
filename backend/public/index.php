@@ -3,7 +3,7 @@
  * Punto de entrada de la app del DRON — Grupo 5: Control de Sistemas y Dron
  *
  * Sirve la aplicación PWA (HTML principal). La app del dron no tiene login ni usa la API:
- * funciona sin internet. El aula es otra app (backend/public-aula).
+ * funciona sin internet. El aula es otra app (aula/).
  */
 
 // Configurar timezone
@@ -54,7 +54,7 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
                     <!-- Modo técnico: pantallas de prueba y diagnóstico -->
                     <a href="#/prueba-tello" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="prueba-tello">Prueba Tello</a>
                     <a href="#/sensores" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="sensores">Sensores</a>
-                    <a href="#/seguimiento" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="seguimiento">Seguimiento con la cámara</a>
+                    <a href="#/seguimiento" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico con-seguimiento" data-pagina="seguimiento">Seguimiento con la cámara</a>
                 </div>
             </div>
         </div>

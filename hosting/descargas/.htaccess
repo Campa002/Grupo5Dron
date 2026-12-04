@@ -1,0 +1,7 @@
+AddType application/vnd.android.package-archive .apk
+<IfModule mod_headers.c>
+  # Que siempre se baje la última versión
+  <FilesMatch "\.apk$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

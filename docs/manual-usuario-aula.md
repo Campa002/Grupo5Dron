@@ -1,49 +1,53 @@
-# Manual de usuario: app del aula
+# Manual de usuario: aula
 
-App "Grupo 5 Aula" (o la web `/aula/` del servidor). Controla tres cosas del aula: **luces**, **proyector** y **aire acondicionado**.
+Maneja las luces, el proyector, el aire y otros equipos del aula desde el celular o la computadora, sin cuenta.
 
-## Cómo funciona
+## Conectarse
 
-El celular manda la orden al servidor por internet. El equipo del aula (un ESP32 en una caja triangular) consulta el servidor cada 2 segundos y la ejecuta:
+Con el celular en el **WiFi del colegio** o en la red **IR-UNIVERSAL** (la contraseña te la da quien instaló el equipo):
 
-- **Luces:** con un relé que corta la fase de la lámpara.
-- **Proyector y aire:** por infrarrojo, con los códigos de sus controles remotos, que se aprenden una vez por aula. Los dos LEDs de la caja emiten siempre juntos el mismo código: uno apunta al proyector y el otro al aire, y cada aparato responde solo a su código.
+- **App "Grupo 5 Aula"** (Android): encuentra sola el equipo en cualquiera de las dos redes. Se baja de la página de descargas, con internet.
+- **Navegador, en el WiFi del colegio:** escaneá el QR de la carcasa. También podés probar `http://grupo5aula.local/aula/`, pero no anda en todos los celulares.
+- **Navegador, en IR-UNIVERSAL:** `http://192.168.4.1/aula/`. Si no abre, apagá los datos móviles. Si el celular avisa que no tiene internet, elegí **seguir conectado**.
 
-## Iniciar sesión
+| Dice | Hacé |
+|---|---|
+| "Conectate al WiFi del colegio o a la red IR-UNIVERSAL" | Revisá el WiFi y tocá **Reintentar**. Si en el WiFi del colegio no anda, pasá a IR-UNIVERSAL |
+| "El equipo del aula no está conectado" | Fijate que esté enchufado. Mientras tanto, usá IR-UNIVERSAL |
 
-- Email y contraseña. La dirección del servidor no se escribe: la web usa el servidor de donde se abrió y el APK la trae fija.
-- Si el APK muestra **"Falta configurar el servidor del aula"**, esa versión todavía no tiene la dirección del servidor y no deja iniciar sesión: usá la web del aula desde el navegador o pedile al administrador el APK nuevo (ver `despliegue-hosting.md`, paso 7).
-- En el primer ingreso obliga a cambiar la contraseña.
-- Roles: **docente** (usa el aula y aprende códigos), **administrador** (además, la administración) y **usuario** (usa el aula, no aprende códigos).
+La primera vez que se conecta en una red nueva, la app puede tardar unos segundos en encontrarlo.
 
-## Pantalla del aula
+## Luces
 
-- Arriba: **Equipo del aula en línea** (verde) o desconectado (rojo). Si está desconectado, las órdenes no se ejecutan.
-- **01 — Luces:** Encender luces / Apagar luces. Si dice que el relé está desactivado, lo tiene que habilitar el administrador.
-- **02 — Proyector:** Encender / Apagar.
-- **03 — Aire acondicionado:** Encender / Apagar y, cuando están aprendidos, Subir y Bajar temperatura.
-- Un botón gris dice que esa acción todavía no tiene código: abajo aparece "Falta aprender: …".
-- Al tocar un botón aparece un aviso y, cuando el equipo lo hace, "listo". Si el equipo no responde en 20 segundos, avisa.
+En **Inicio** (o arriba en la web) está el estado y los botones **Encender** y **Apagar**. Después de un corte de luz arrancan apagadas.
 
-## Aprender un código (docentes y administradores)
+## Dispositivos
 
-En **04 — Aprender código**:
+Cada equipo tiene **Encender** y **Apagar**. Apuntá las cápsulas del equipo del aula hacia el aparato. "Sin señal" quiere decir que ese botón todavía no se aprendió.
 
-1. Elegí el **aparato** (Proyector o Aire acondicionado) y la **acción**.
-2. Tocá **Aprender** y esperá "Escuchando".
-3. Apuntá el control remoto a la ventanita del receptor de la caja, a menos de un metro, y apretá **una vez** el botón de esa acción.
-4. En unos segundos dice "Código guardado (protocolo …, … bits)". Probalo con su botón.
+### Agregar un dispositivo
 
-Si dice "No llegó ningún código", probá de nuevo más cerca. Si dice "El equipo del aula no respondió", revisá que esté prendido y con internet.
+1. **Agregar dispositivo**, ponele nombre y elegí si vas a enseñar el encendido o el apagado.
+2. **Crear y aprender.** Tenés un minuto: apuntá el control original al receptor, a menos de 1 m, y apretá **una vez** el botón.
+3. "Listo: la señal quedó guardada". Repetí con el otro botón desde **Señales y opciones** (en la web, **Opciones**).
 
-**Aires acondicionados:** el control manda el estado completo (temperatura, modo, ventilador). Aprendé "Encender" con la temperatura y el modo que querés. "Subir temperatura" deja siempre la temperatura que tenía el control cuando lo aprendiste (no sube de a un grado).
+Con el aire, el control manda todo junto (temperatura y modo): aprendé el encendido con el control ya puesto como lo quieras.
 
-## Administración (solo administradores)
+### Opciones
 
-- **Historial:** cada orden con fecha, aparato, acción, estado y resultado.
-- **Usuarios:** crear, ver y desactivar cuentas.
-- **Configuración:** habilitar o deshabilitar el relé de 220 V (pide confirmación; solo con supervisión docente).
+- **Aprender encendido** o **apagado** de nuevo reemplaza la señal anterior.
+- **Renombrar**, **Borrar** una señal o **Borrar dispositivo**.
 
-## Cambiar la contraseña
+Las señales se guardan en el equipo del aula: se ven desde cualquier celular y no se pierden al desenchufarlo ni al cerrar la app. Entran hasta 20.
 
-Menú (arriba a la izquierda) → Cambiar contraseña. Arriba del menú figura quién está usando la app; ahí también está Cerrar sesión. "Administración" aparece solo para el administrador.
+## Si algo no anda
+
+| Pasa | Probá |
+|---|---|
+| El aparato no responde | Apuntar mejor la cápsula, acercarla y volver a aprender la señal |
+| "No llegó ninguna señal" | Control más cerca del receptor y con pilas buenas |
+| "La señal es demasiado larga" | Apretar el botón una sola vez, sin mantenerlo |
+| "La memoria está llena" | Borrar señales que no se usen |
+| Las luces andan al revés | Avisar a quien programó el equipo (`RELE_PRENDIDO`) |
+
+Las luces son de 220 V: la instalación se toca solo con supervisión docente y desenchufada.

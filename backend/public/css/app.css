@@ -94,6 +94,9 @@
 body:not(.modo-tecnico) .solo-tecnico { display: none !important; }
 /* Versión web (navegador) o app instalada: la clase es-web la pone app.js según Plataforma */
 body:not(.es-web) .solo-web, body.es-web .solo-apk { display: none !important; }
+/* Web del ESP32: sin seguimiento (los modelos no entran) */
+body.sin-seguimiento .con-seguimiento { display: none !important; }
+body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 
 /* ---------- Menú lateral (lo abre y lo cierra app.js con la clase "abierto") ---------- */
 .menu-lateral .offcanvas { visibility: hidden; transform: translateX(-100%); transition: transform 0.2s ease; }
@@ -219,6 +222,7 @@ body:not(.es-web) .solo-web, body.es-web .solo-apk { display: none !important; }
 .rac-estado[data-color="error"] .rac-estado__titulo { color: var(--bs-danger); }
 .rac-modo--real { color: var(--bs-warning) !important; }
 .progress-bar[data-cuenta="si"] { background-color: var(--bs-success); }
+.rac { grid-template-columns: minmax(0, 1fr); } /* lo largo se corta en varias líneas, no ensancha la página */
 .rac-historial { max-height: 14rem; overflow-y: auto; }
 .rac-diag-conclusion[data-ok="no"] {
     --bs-alert-color: var(--bs-danger-text-emphasis);
@@ -264,42 +268,140 @@ body:not(.es-web) .solo-web, body.es-web .solo-apk { display: none !important; }
 /* ============================================================
    Cabina (#/dron). dron.js pone "en-cabina" en el body mientras está abierta.
    ============================================================ */
-/* Medidas de la cabina: margen a los costados, espacio claro entre las dos cruces y entre los botones de una cruz */
-body.en-cabina { --cab-pad: 0.5rem; --cab-sep: 1rem; --cab-hueco: 0.25rem; }
+body.en-cabina { --cab-pad: 0.5rem; }
 /* Abajo no hace falta más margen: el espacio para EMERGENCIA lo agrega .cab-reserva (lo mide dron.js) */
-body.en-cabina main { --bs-gutter-x: calc(2 * var(--cab-pad)); max-width: 64rem; padding-bottom: 0.5rem !important; }
+body.en-cabina main { --bs-gutter-x: calc(2 * var(--cab-pad)); max-width: 90rem; padding-bottom: 0.5rem !important; }
 body.en-cabina .toast-contenedor { top: 4rem; bottom: auto; }
 body.en-cabina .toast-contenedor .toast { pointer-events: none; }
 .cab-btn-menu { display: none; }
 
-/* EMERGENCIA: fija abajo en vertical, arriba a la derecha en horizontal; por encima de todo */
+/* EMERGENCIA: fija abajo en vertical, arriba a la derecha con el celular acostado; por encima de todo */
 .cab-emergencia {
     position: fixed;
     left: 1rem;
     right: 1rem;
     bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
     z-index: 2500;
+    max-width: 45rem;
+    margin: 0 auto;
     min-height: 3.5rem;
     font-size: 1.125rem;
     font-weight: 700;
     letter-spacing: 0.05em;
 }
 
-/* Zona principal: en vertical, video arriba, la velocidad y los dos mandos lado a lado */
-.cab-principal {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "video video" "vel vel" "izq der";
-    gap: 0.5rem var(--cab-sep);
+/* Zona principal: en vertical, el video con las cruces encima y los botones abajo */
+.cab-principal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; justify-items: center; }
+/* El tamaño de las cruces sale del tamaño del video (unidades cqw / cqh) */
+.cab-video {
+    container-type: size;
+    width: min(100%, calc((100dvh - 24rem) * 4 / 3));
+    min-width: min(100%, 37.5rem);
+    aspect-ratio: 4 / 3;
+    touch-action: manipulation;
 }
-.cab-video { grid-area: video; width: 100%; aspect-ratio: 4 / 3; max-height: 30vh; }
-.cab-lado--izq { grid-area: izq; }
-.cab-lado--der { grid-area: der; }
-.cab-lado { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.cab-velocidad { grid-area: vel; text-align: center; }
-/* Fila de arriba, dos columnas iguales: Despegar | Inclinación y Aterrizar | Seguir persona, Seguir objeto.
+/* Celular parado: cuadrado, para que las cruces tapen menos imagen (arriba y abajo quedan bordes negros) */
+@media (max-width: 599.98px) { .cab-video { aspect-ratio: 1; } }
+.cab-panel { display: grid; gap: 0.5rem; width: 100%; max-width: 45rem; min-width: 0; align-content: start; }
+
+/* Estados: una franja arriba, entre los dos botones de las esquinas */
+.cab-video .sobre-imagen {
+    inset: 0.5rem 3.5rem auto 3.5rem;
+    min-height: 2.75rem;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    justify-content: center;
+    gap: 0.25rem;
+    z-index: 4;
+}
+.cab-esquina {
+    position: absolute;
+    top: 0.5rem;
+    z-index: 5;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    font-size: 1.25rem;
+    color: #fff;
+    background: rgba(11, 18, 32, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+}
+.cab-esquina--izq { left: 0.5rem; }
+.cab-esquina--der { right: 0.5rem; }
+.cab-esquina:hover, .cab-esquina:active { color: #fff; background: #1d4ed8; }
+
+/* Avisos (conexión y seguimiento): entre los estados y las cruces, y siempre por encima de ellas */
+.cab-mensajes {
+    position: absolute;
+    inset: 3.75rem 0.5rem auto;
+    z-index: 4;
+    display: grid;
+    gap: 0.25rem;
+    justify-items: center;
+    pointer-events: none;
+}
+.cab-mensaje {
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--bs-border-radius);
+    background: rgba(0, 0, 0, 0.8);
+    color: #e2e8f0;
+    font-size: 0.875rem;
+    text-align: center;
+}
+.cab-mensaje--seguimiento { color: #fbbf24; font-weight: 600; }
+
+/* Las dos cruces, en las esquinas de abajo del video. Entre ellas siempre queda lugar libre:
+   video angosto, casi la mitad cada una; video ancho (480 px o más), un tercio del ancho cada una. */
+.cab-mando { position: absolute; bottom: 0.5rem; z-index: 3; pointer-events: none; transition: opacity 0.15s ease; }
+.cab-mando--izq { left: 0.5rem; }
+.cab-mando--der { right: 0.5rem; }
+.cab-cruz {
+    --lado: 2.75rem; /* 44 px: lo mínimo, y lo que usa un WebView viejo sin unidades cq */
+    display: grid;
+    grid-template-columns: repeat(3, var(--lado));
+    grid-auto-rows: var(--lado);
+    gap: 0.25rem;
+}
+@supports (width: 1cqw) {
+    .cab-cruz { --lado: clamp(2.75rem, min((100cqw - 2rem) / 6 - 0.17rem, (100cqh - 5.5rem) / 3 - 0.17rem, 3.25rem), 4.5rem); }
+    @container (min-width: 480px) {
+        .cab-cruz { --lado: clamp(2.75rem, min(10cqw, (100cqh - 5.5rem) / 3 - 0.17rem), 4.5rem); }
+        .cab-mensajes { left: 20cqw; right: 20cqw; }
+        /* Pantalla completa acostada: entre las cruces quedan Despegar/Aterrizar y EMERGENCIA (13,875rem) con aire */
+        body.cab-completa .cab-cruz { --lado: clamp(2.75rem, min(10cqw, (100cqh - 5.5rem) / 3 - 0.17rem, (100cqw - 19.5rem) / 6 - 0.17rem), 4.5rem); }
+    }
+}
+
+/* Botones de mantener apretado: semitransparentes, sin selección de texto, sin zoom ni menú */
+.cab-mantener {
+    min-height: 0;
+    padding: 0;
+    font-size: 1.5rem;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.cabina .btn.cab-mantener {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: rgba(11, 18, 32, 0.45);
+    --bs-btn-border-color: rgba(255, 255, 255, 0.6);
+    --bs-btn-disabled-color: #cbd5e1;
+    --bs-btn-disabled-bg: rgba(11, 18, 32, 0.4);
+    --bs-btn-disabled-border-color: rgba(203, 213, 225, 0.45);
+    pointer-events: auto;
+}
+.cabina .btn.cab-mantener--activo { background: rgba(37, 99, 235, 0.85); border-color: #93c5fd; color: #fff; }
+/* Tres estados (botón de la esquina). Sin conexión se atenúan para que se lea el aviso. */
+.cab-video[data-conexion="no"] .cab-mando { opacity: 0.35; }
+.cab-video[data-controles="tenues"] .cab-mando { opacity: 0.22; }
+.cab-video[data-controles="ocultos"] .cab-mando { display: none; }
+
+/* Debajo del video, dos columnas iguales: Despegar | Inclinación y Aterrizar | Seguir persona, Seguir objeto.
    Todos miden 44 px de alto: la letra se achica con el ancho y, si no entra, usa dos líneas dentro del botón. */
-.cab-acciones { display: grid; grid-template-rows: repeat(2, 2.75rem); gap: 0.5rem; }
+.cab-acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 2.75rem; gap: 0.5rem; }
 .cab-acciones .btn {
     height: 2.75rem;
     min-height: 0;
@@ -315,30 +417,8 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
 /* Seguir persona | Seguir objeto: dos mitades; mientras sigue queda uno solo (Detener seguimiento) */
 .cab-seguir { display: flex; gap: 0.375rem; min-width: 0; }
 .cab-seguir .btn { flex: 1 1 0; min-width: 0; font-size: clamp(0.75rem, 3.3vw, 0.9375rem); }
-.cab-mando, .cab-joystick { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; min-width: 0; }
-
-/* Cruz de botones: 3 × 3 */
-.cab-cruz { display: grid; grid-template-columns: repeat(3, 3rem); grid-auto-rows: 3rem; gap: 0.375rem; }
-.cab-cruz .btn { min-height: 0; padding: 0; font-size: 1.25rem; }
-/* Las dos cruces lado a lado: cada una llena su columna (lado = (ancho de la columna − 2 huecos) / 3),
-   de 44 px a 56 px. A 360 px de ancho mide 52 px y entre las cruces quedan 16 px libres. */
-.cab-cruz--mantener {
-    --lado: clamp(2.75rem, calc((100vw - 2 * var(--cab-pad) - var(--cab-sep)) / 6 - var(--cab-hueco) * 2 / 3), 3.5rem);
-    grid-template-columns: repeat(3, var(--lado));
-    grid-auto-rows: var(--lado);
-    gap: var(--cab-hueco);
-}
-
-/* Botones de mantener apretado: grandes para el pulgar, sin selección de texto, sin zoom ni menú */
-.cab-mantener {
-    font-size: 1.5rem;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
-    -webkit-tap-highlight-color: transparent;
-}
-.cabina .btn.cab-mantener--activo { background: #2563eb; border-color: #93c5fd; color: #fff; }
+.cab-joysticks { display: flex; justify-content: space-around; gap: 0.5rem; }
+.cab-joystick { flex: 1 1 0; display: flex; justify-content: center; min-width: 0; }
 .cabina .btn.cab-activo { border-color: var(--bs-primary); color: var(--bs-primary-text-emphasis); }
 .cabina .btn.cab-vel[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; }
 /* Apagados (sin conexión o en tierra): se ven, pero apagados; el motivo lo dice el mensaje sobre el video */
@@ -348,7 +428,15 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
     --bs-btn-disabled-border-color: #3e4c63;
 }
 
-/* Horizontal (celular acostado): mando | video | mando, sin la barra de la app */
+/* Acostado (celular, tablet o computadora): video grande a la izquierda y los botones al costado */
+@media (orientation: landscape) and (min-width: 560px) {
+    .cab-principal { grid-template-columns: minmax(0, 1fr) clamp(10.5rem, 24vw, 20rem); align-items: start; }
+    .cab-video { width: 100%; min-width: 0; aspect-ratio: 4 / 3; max-height: calc(100dvh - 12.5rem); }
+    .cab-acciones { grid-template-columns: minmax(0, 1fr); }
+    .cab-acciones .btn { font-size: 0.9375rem; }
+    .cab-seguir .btn { font-size: 0.8125rem; }
+}
+/* Celular acostado: sin la barra de la app; EMERGENCIA arriba, sobre los botones del costado */
 @media (orientation: landscape) and (max-height: 500px) {
     body.en-cabina > .navbar { display: none !important; }
     body.en-cabina main { max-width: none; min-height: 100vh; padding: 0.25rem var(--cab-pad) 0.5rem !important; }
@@ -356,23 +444,59 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
     body.en-cabina .cab-btn-menu { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; }
     .cab-barra { position: sticky; top: 0; z-index: 900; min-height: 3.25rem; padding-right: 12.5rem; background: var(--bs-body-bg); }
     .cab-emergencia { left: auto; right: 0.5rem; top: 0.375rem; bottom: auto; width: 12rem; min-height: 3rem; font-size: 1rem; }
-    .cab-principal {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
-        grid-template-rows: minmax(0, 1fr) auto;
-        grid-template-areas: "izq video der" "izq vel der";
-        /* barra (3,25rem) + márgenes: 4,5rem */
-        height: calc(100vh - 4.5rem);
-        height: calc(100dvh - 4.5rem);
-    }
-    .cab-video { max-height: none; height: 100%; aspect-ratio: auto; }
-    .cab-lado { justify-content: space-between; }
-    /* Sin los rótulos de las cruces (los botones tienen su nombre para el lector de pantalla), para que entren */
-    .cab-mando > span { display: none; }
-    /* Lado de cada botón: lo que entre a lo alto (pantalla − 4,5rem − fila de arriba − huecos) y a lo ancho
-       de la columna del costado, de 44 px a 56 px */
-    .cab-cruz--mantener {
-        --lado: clamp(2.75rem, min(calc((100dvh - 11.5rem) / 3),
-                calc((100vw - 2 * var(--cab-pad) - 2 * var(--cab-sep)) / 11.1 - var(--cab-hueco) * 2 / 3)), 3.5rem);
-    }
+    /* barra (3,25rem) + márgenes: 4,5rem */
+    .cab-video { aspect-ratio: auto; height: calc(100dvh - 4.5rem); max-height: none; min-height: 14.5rem; }
     .cab-velocidad p { display: none; }
+    .cab-velocidad .btn { padding-inline: 0.25rem; font-size: 0.8125rem; }
+}
+
+/* Pantalla completa: el video ocupa todo, con las cruces, Despegar/Aterrizar y EMERGENCIA encima */
+body.cab-completa { overflow: hidden; }
+body.cab-completa .cab-video {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: auto;
+    border: 0 !important;
+    border-radius: 0 !important;
+}
+/* Abajo al centro, entre las cruces: [Despegar o Aterrizar] [EMERGENCIA], los dos del mismo tamaño
+   (más chicos que en la pantalla normal, 44 px de alto). EMERGENCIA hace lo mismo de siempre. */
+.cab-vuelo-completa { display: none; }
+body.cab-completa .cab-emergencia,
+body.cab-completa .cab-vuelo-completa {
+    --ancho: 6.75rem;
+    position: fixed;
+    top: auto;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    width: var(--ancho);
+    min-height: 2.75rem;
+    height: 2.75rem;
+    margin: 0;
+    padding: 0 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.1;
+}
+body.cab-completa .cab-emergencia { left: calc(50% + 0.1875rem); right: auto; letter-spacing: 0.02em; }
+body.cab-completa .cab-emergencia .bi { display: none; } /* sin lugar para el ícono: la palabra y el rojo alcanzan */
+body.cab-completa .cab-vuelo-completa {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    left: calc(50% - 0.1875rem - var(--ancho));
+    z-index: 6;
+}
+body.cab-completa .cab-mando { bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
+body.cab-completa .cab-mando--izq, body.cab-completa .cab-esquina--izq { left: calc(0.5rem + env(safe-area-inset-left, 0px)); }
+body.cab-completa .cab-mando--der, body.cab-completa .cab-esquina--der { right: calc(0.5rem + env(safe-area-inset-right, 0px)); }
+body.cab-completa .toast-contenedor { top: 4rem; bottom: auto; }
+/* Pantalla angosta (no giró): Despegar/Aterrizar y EMERGENCIA quedan debajo de las cruces */
+@media (max-width: 559.98px) {
+    body.cab-completa .cab-mando { bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
 }

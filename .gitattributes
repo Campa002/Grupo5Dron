@@ -2,7 +2,7 @@
 # La PC de desarrollo tiene core.autocrlf=true: sin esto, un binario que git no detecte
 # como tal podría quedar corrompido. Las librerías y el modelo de visión se suben tal cual.
 backend/public/libs/** binary
-backend/public-aula/libs/** binary
+posibles-implementaciones/aula-version-servidor/backend/public-aula/libs/** binary
 *.woff2 binary
 *.bin binary
 *.stl binary
@@ -14,3 +14,6 @@ backend/public-aula/libs/** binary
 *.keystore binary
 *.jks binary
 *.sh text eol=lf
+*.webp binary
+*.jar binary
+gradlew text eol=lf

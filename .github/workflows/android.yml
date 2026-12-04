@@ -1,7 +1,7 @@
 name: Build APK Android (Capacitor)
 
-# Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula)
-# y firmware (compila el firmware del ESP32 del aula con PlatformIO).
+# Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula),
+# sketch-aula (firmware del ESP32 con arduino-cli y los archivos de la web) y publicar (Releases, solo al mergear a main).
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
 
       - name: Sintaxis JavaScript (node --check)
         run: |
-          for f in backend/public/js/*.js backend/public/sw.js backend/public-aula/js/*.js scripts/*.js; do
+          for f in backend/public/js/*.js backend/public/sw.js scripts/*.js aula/pruebas/*.js; do
             node --check "$f" || exit 1
           done
           echo "JS OK"
@@ -39,15 +39,30 @@ jobs:
       - name: Sintaxis PHP (php -l)
         run: |
           php -v
-          find backend scripts -name '*.php' -print0 | xargs -0 -n1 php -l
+          find backend hosting -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Web del ESP32 (arma los archivos y prueba el simulador)
+        run: |
+          node scripts/armar-web-esp32.js
+          node --test aula/pruebas/esp32-simulado.test.js
+
+      - name: Hosting (aviso de la IP y redirección, con PHP y el ESP32 simulado)
+        run: node --test aula/pruebas/hosting.test.js
+
+      - name: Paquete del servidor (con APK de mentira)
+        run: |
+          bash -n docker/desplegar.sh && bash -n docker/instalar-en-servidor.sh
+          mkdir -p apk && touch apk/grupo5-aula.apk apk/grupo5-dron.apk
+          python3 scripts/armar-paquete-servidor.py
+          cd dist/paquete-servidor && ls index.html .htaccess aula/ip.php descargas/index.html descargas/grupo5-aula.apk dron/index.php
 
       - name: Balance de llaves y referencias a archivos
         run: |
           python3 scripts/check_js.py
           python3 scripts/check_refs.py
 
-      - name: Pruebas automáticas del seguimiento, el control real, la inclinación, Mis objetos y los botones (node --test)
-        run: node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js
+      - name: Pruebas automáticas del seguimiento, el control real, la inclinación, Mis objetos, los botones, el historial y la pantalla completa (node --test)
+        run: node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js tests/pantalla-completa.test.js
 
   build-apk:
     name: Compilar APK Debug del dron
@@ -198,91 +213,108 @@ jobs:
             echo "AVISO: APK no encontrado en $APK_PATH"
           fi
 
-  # APK de la app del AULA: otra app (appId ar.edu.eest1vl.grupo5aula, "Grupo 5 Aula"), sin el plugin del dron.
+  # APK de la app del AULA: proyecto nativo (Kotlin + Compose) en aula/app-android, sin Capacitor.
+  # AGP 9.5.1 y Gradle 9.6.0 corren con JDK 25 (gradle-daemon-jvm.properties); compileSdk 37 lo baja Gradle.
   # Usa la misma clave de firma fija que el APK del dron.
   build-apk-aula:
     name: Compilar APK Debug del aula
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aula/app-android
 
     steps:
       - name: 1. Checkout del código
         uses: actions/checkout@v7
 
-      - name: 2. Configurar Node.js 20
+      - name: 2. Configurar Java JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+
+      - name: 3. Instalar la clave de firma fija (si existe el secreto)
+        working-directory: .
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: bash scripts/ci_firma_debug.sh instalar
+
+      - name: 4. Pruebas y APK Debug con Gradle
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+
+      - name: 5. Verificar con qué clave quedó firmado el APK
+        working-directory: .
+        run: bash scripts/ci_firma_debug.sh verificar aula/app-android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: 6. Publicar artefacto APK Debug del aula
+        uses: actions/upload-artifact@v7
+        with:
+          name: Grupo5Aula-app-debug
+          path: aula/app-android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  # Firmware nuevo del aula (Arduino IDE): compila el sketch con arduino-cli para un ESP32-WROOM-32 de 4 MB.
+  sketch-aula:
+    name: Compilar firmware y archivos del ESP32
+    runs-on: ubuntu-latest
+    env:
+      VERSION_ESP32: 3.3.12
+      VERSION_IRREMOTE: 4.7.1
+
+    steps:
+      - name: 1. Checkout del código
+        uses: actions/checkout@v7
+
+      - name: 2. Instalar arduino-cli, el núcleo ESP32 e IRremote
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/.local/bin" sh
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@$VERSION_ESP32"
+          arduino-cli lib install "IRremote@$VERSION_IRREMOTE"
+
+      - name: 3. Configurar Node.js 20
         uses: actions/setup-node@v7
         with:
           node-version: 20
           package-manager-cache: false
 
-      - name: 3. Configurar Java JDK 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'zulu'
-          java-version: '17'
+      - name: 4. Compilar (con secrets.example.h) y armar la imagen con los archivos de la web
+        run: bash scripts/armar-esp32.sh
 
-      - name: 4. Preparar www/ estático del aula
-        run: node scripts/build-apk.js aula
-
-      - name: 5. Instalar dependencias Capacitor
-        working-directory: capacitor-aula
-        run: npm install
-
-      - name: 6. Inicializar plataforma Android (npx cap add android)
-        working-directory: capacitor-aula
-        run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-
-      - name: 7. Sincronizar proyecto Capacitor
-        working-directory: capacitor-aula
-        run: npx cap sync android
-
-      - name: 7b. Instalar la clave de firma fija (si existe el secreto)
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: bash scripts/ci_firma_debug.sh instalar
-
-      - name: 8. Compilar APK Debug con Gradle
-        working-directory: capacitor-aula/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-
-      - name: 8b. Verificar con qué clave quedó firmado el APK
-        run: bash scripts/ci_firma_debug.sh verificar capacitor-aula/android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: 9. Publicar artefacto APK Debug del aula
+      # El programa no se publica: acá se compila con las claves de ejemplo. Se instala desde Arduino IDE con secrets.h
+      - name: 5. Publicar los archivos de la web del ESP32
         uses: actions/upload-artifact@v7
         with:
-          name: Grupo5Aula-app-debug
-          path: capacitor-aula/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Grupo5Aula-esp32
+          path: dist/esp32/littlefs.bin
           retention-days: 14
 
-  # Firmware del ESP32 del aula: compila con PlatformIO usando config.h.example como config.h
-  # (config.h real no está en el repo). También compila el banco de pruebas de hardware.
-  firmware:
-    name: Compilar firmware ESP32 (PlatformIO)
+  # Al mergear a main: los APK quedan en Releases. Al servidor los sube una persona con docker/desplegar.sh.
+  publicar:
+    name: Publicar en Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ verificar, build-apk, build-apk-aula, sketch-aula ]
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posibles-implementaciones/aula-esp32/firmware
+    permissions:
+      contents: write
 
     steps:
-      - name: Checkout del código
-        uses: actions/checkout@v7
+      - name: 1. Bajar los artefactos de este run
+        uses: actions/download-artifact@v7
+        with:
+          path: artefactos
 
-      - name: Instalar PlatformIO
+      - name: 2. Crear el release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          pipx install platformio
-          pio --version
+          mkdir salida
+          cp artefactos/Grupo5Dron-app-debug/app-debug.apk salida/grupo5-dron.apk
+          cp artefactos/Grupo5Aula-app-debug/app-debug.apk salida/grupo5-aula.apk
+          cp artefactos/Grupo5Aula-esp32/littlefs.bin salida/esp32-archivos.bin
+          gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y archivos de la web del ESP32."
 
-      - name: Compilar el firmware
-        run: |
-          cp src/config.h.example src/config.h
-          pio run
-
-      - name: Compilar el banco de pruebas (tests/test_hardware.ino)
-        run: |
-          pio ci tests/test_hardware.ino --board esp32dev \
-            --project-option="lib_deps=crankyoldgit/IRremoteESP8266 @ ^2.8.6"

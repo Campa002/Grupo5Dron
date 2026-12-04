@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Script de verificación de referencias de recursos — Grupo 5: Control de Sistemas y Dron
-Revisa las dos apps: la del dron (backend/public) y la del aula (backend/public-aula). En cada una verifica que:
+Revisa la app del dron (backend/public):
  1. Cada <script src> y <link href> local de index.php exista.
  2. Cada ruta de RECURSOS_ESTATICOS de sw.js exista (si la app tiene service worker).
  3. Cada página de las rutas de app.js (constantes RUTAS_...) exista en pages/ como .php.
@@ -21,7 +21,6 @@ if sys.stdout.encoding != 'utf-8':
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 APPS = {
     'dron': os.path.join(RAIZ, 'backend', 'public'),
-    'aula': os.path.join(RAIZ, 'backend', 'public-aula'),
 }
 
 faltantes = []
@@ -29,7 +28,7 @@ verificados = 0
 
 
 def verificar_archivo(base, app, ruta_rel, origen):
-    """Las rutas pueden ser absolutas (/js/app.js, app del dron) o relativas (js/app.js, app del aula)."""
+    """Las rutas pueden ser absolutas (/js/app.js) o relativas (js/app.js)."""
     global verificados
     verificados += 1
     limpia = ruta_rel.split('?')[0].lstrip('/') or 'index.php'
@@ -86,12 +85,12 @@ def revisar(app, base):
 for nombre_app, carpeta in APPS.items():
     revisar(nombre_app, carpeta)
 
-print("=== REVISION DE REFERENCIAS ESTATICAS (dron y aula) ===")
+print("=== REVISION DE REFERENCIAS ESTATICAS (dron) ===")
 print(f"Total de referencias verificadas: {verificados}")
 if faltantes:
     print(f"[X] SE ENCONTRARON {len(faltantes)} RECURSOS FALTANTES:")
     for f in faltantes:
         print("  - " + f)
     sys.exit(1)
-print(f"[OK] TODAS las referencias ({verificados}) existen correctamente en backend/public y backend/public-aula.")
+print(f"[OK] TODAS las referencias ({verificados}) existen correctamente en backend/public.")
 sys.exit(0)

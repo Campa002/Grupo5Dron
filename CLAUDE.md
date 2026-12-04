@@ -27,9 +27,7 @@ App móvil con una pantalla principal que permite elegir entre "Control del Aula
 
 ## Alcance actual: dron, y el aula separada (Etapa A)
 
-- Hay DOS apps (Etapa A, 11/11): la del dron (`backend/public/`, APK `capacitor/`) y la del aula (`backend/public-aula/`, APK `capacitor-aula/`). Comparten la API PHP (`backend/api/`) y la base MySQL.
-- El código del aula lo había dejado un compañero (rama `aula-completo` y tag `respaldo-pre-limpieza`; `main` ya lo contiene). En la Etapa A Luciano pidió separarlo y alinear el firmware al circuito soldado.
-- Lógica del aula: `backend/public-aula/js/aula.js`, `admin.js`, `pages/aula.php`, `admin.php`, `backend/api/comandos.php`, `dispositivos.php`, `botones.php`, `esp32.php` y `posibles-implementaciones/aula-esp32/`. No la cambies sin que Luciano lo pida.
+- Hay DOS apps: la del dron (`backend/public/`, APK `capacitor/`) y la del aula (`aula/`: app Kotlin, sketch del ESP32 y su web). No comparten nada. El aula con servidor es historia: ver "Estado al 29/11/2026".
 - La tabla `perfiles_dron` y `backend/api/dron-perfiles.php` quedan en el backend, sin uso (decisión de Luciano del 11/11: no tocarlos).
 
 ## Arquitectura
@@ -37,8 +35,9 @@ App móvil con una pantalla principal que permite elegir entre "Control del Aula
 ```
 App del DRON (APK "Grupo 5 — Dron", frontend local en https://localhost, sin login ni API)
  └─ WiFi del Tello (sin internet) ──UDP──> DJI Ryze Tello 192.168.10.1
-App del AULA (APK "Grupo 5 Aula", appId ar.edu.eest1vl.grupo5aula, con login)
- └─ con internet ──HTTPS + JWT──> Hosting PHP 8 + MySQL ──(polling)── ESP32 del aula (luces por relé; proyector y aire por IR)
+App del AULA (APK "Grupo 5 Aula", com.iruniversal.app, sin login) o navegador
+ └─ WiFi del colegio o IR-UNIVERSAL (la crea el ESP32, sin internet) ──HTTP──> ESP32 (luces por relé; equipos por IR; portada, /aula/ y /dron/)
+Hosting (PHP): descargas/ (APK) y aula/ (el ESP32 avisa su IP; redirige a ella)
 ```
 
 - Frontends: PWA en HTML/CSS/JS vanilla, router por hash.
@@ -67,7 +66,7 @@ App del AULA (APK "Grupo 5 Aula", appId ar.edu.eest1vl.grupo5aula, con login)
 - Si pasan ~15 s sin comandos, aterriza solo: hay keep-alive (`command` cada 8 s en tierra).
 - El Tello común NO tiene posicionamiento absoluto (los mission pads son del Tello EDU). "Ir a un lugar" solo se podría con movimientos relativos (`forward x`, `cw x`); la app ya no lo usa: desde el 26/11 no tiene pasos ni misiones (guardados en `posibles-implementaciones/pasos-y-misiones/`).
 
-## Contrato del plugin DronNative (v2.2.0)
+## Contrato del plugin DronNative (v2.3.0)
 
 Fuente de verdad: `DronNativePlugin.java`. Del lado JS, el contrato está centralizado en `DronAdaptadores.DronNativo` (`dron-adaptadores.js`), que usan la cabina y Prueba Tello. Si cambiás algo de un lado, cambialo del otro.
 - `enviarComando({host, puerto, mensaje, timeoutMs})` → `{respuesta, host, puerto, puertoLocal, desde?, error?}`. NUNCA rechaza por falta de respuesta: resuelve con `respuesta: 'timeout'` (o `'cancelado'`). Hay que validar que la respuesta sea `ok`.
@@ -77,6 +76,7 @@ Fuente de verdad: `DronNativePlugin.java`. Del lado JS, el contrato está centra
 - Eventos: `telemetria` `{raw, puerto}`, `videoPaquete` `{data (base64), tamano, paquetes, perdida, perdidasTotales}` y `respuestaUdp` `{texto, desde, puertoLocal, comando, sinEspera}`.
 - `vincularRedWifi()` → `{vinculada, motivo, red}` (`red`: `wifi`, `datos`, `ninguna` u `otra`). Busca el WiFi activo sin internet (`getAllNetworks`), vincula el proceso y cada socket (`network.bindSocket`) y recrea el socket de comandos. Si no lo encuentra, `requestNetwork` con timeout de 5 s. El primer comando también vincula solo.
 - `info()` → `{version, sdkAndroid, redVinculada, red, puertoLocalComandos}`.
+- `pantallaCompleta({activa})` → `{}` (29/11): esconde las barras de Android y acuesta la pantalla, o vuelve a lo normal (el WebView de Capacitor rechaza la Fullscreen API).
 - `addListener` devuelve un handle con `remove()`: guardalo y quitalo al salir (lo hace `DronNativo.escuchar`).
 - Registro: `@CapacitorPlugin(name = "DronNative")`, registrado en `MainActivity` por el workflow. Paquete `ar.edu.eest1vl.grupo5dron`.
 
@@ -127,7 +127,7 @@ docs/contexto/    informe, historial, reportes
   - MySQL: base `grupo5dron_db` importada desde `backend/sql/schema.sql`; `backend/config/config.php` local con root sin contraseña.
 - Usuarios del seed: la contraseña de todos es `password` y tienen `debe_cambiar_password = 1`: la app obliga a cambiarla en el primer login (`auth.php?action=cambiar_mi_password`). Para volver al estado inicial de la base local, reimportá `schema.sql`.
 - CORS: `config.php` tiene que incluir `https://localhost` en `cors_origenes` (ya está en `config.example.php`) para que el APK pueda usar la API.
-- Pruebas automáticas: `node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js` (108 pruebas; rac: reglas 75/8/3 de 5, cara/cuerpo, tocar recuadro, BlazeFace, diagnóstico; control-real: límites, perdido = quieto y `decidirSeguimiento`) (selector de Mis objetos, seguimiento con recorridos sintéticos, marco con bordes de la imagen analizada, inclinación por acelerómetro con eventos simulados, botones de mantener apretado con eventos de puntero simulados).
+- Pruebas automáticas: `node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js tests/pantalla-completa.test.js` (117 pruebas, 5 del historial guardado, 4 del botón de la pantalla completa; rac: reglas 75/8/3 de 5, cara/cuerpo, tocar recuadro, BlazeFace, diagnóstico; control-real: límites, perdido = quieto y `decidirSeguimiento`) (selector de Mis objetos, seguimiento con recorridos sintéticos, marco con bordes de la imagen analizada, inclinación por acelerómetro con eventos simulados, botones de mantener apretado con eventos de puntero simulados).
 - Pruebas en navegador: Playwright con Microsoft Edge del sistema (`chromium.launch({ channel: 'msedge' })`). Para el TelloAdapter sin dron, se puede inyectar un mock de `window.Capacitor.Plugins.DronNative` que respete el contrato de arriba.
 - APK: se compilan en GitHub Actions en cada push a `main` y en cada PR hacia `main` o `prueba-en-clase`. Artefactos: `Grupo5Dron-app-debug` (dron) y `Grupo5Aula-app-debug` (aula).
 - Firmware del aula: el job "firmware" lo compila con PlatformIO (usa `config.h.example` como `config.h`) y compila también `tests/test_hardware.ino`. Desde este entorno de Claude no se puede: la red bloquea el registro de PlatformIO.
@@ -197,6 +197,26 @@ Gran parte del código lo generó otro agente con poca revisión. No asumas que 
 - Dron simple: inicio con Entrar a la cabina; seguimiento en la cabina con botones grandes **Seguir persona** / **Seguir objeto** (lista con los objetos propios y los de COCO-SSD en español, `DronSeguimiento.clasesParaSeguir`, `elegirObjetivo`) y **Detener**; "Agregar objeto propio" dentro de Seguir objeto; el botón del costado es un atajo (Seguir persona / Detener seguimiento). Modo técnico con 5 toques (ver arriba).
 - Aula sin la insignia ESP32 de la barra ni el botón de usuario (repetían lo de la página y el menú); usuario arriba del menú; Administración solo para el admin.
 - Verificado con Playwright: modo normal y técnico, rutas técnicas, cabina con el Tello simulado (seguir persona, objeto, detener, atajo, mantener apretado), cámara falsa, aula con admin y docente. Sin probar en el celular.
+
+## Estado al 29/11/2026 (rama `correcciones-finales`, sale de `main`)
+
+- **Aula nueva, "IR Universal"** (reemplaza a la del servidor): `aula/app-android/` (Kotlin + Compose, "Grupo 5 Aula", `com.iruniversal.app`) y `aula/firmware-esp32/sketch_nov17a/` (Arduino). El ESP32 crea la red IR-UNIVERSAL; sin servidor, base ni login. Endpoints: `docs/api.md`.
+- **Todo alojado en el ESP32** (pedido del profe): `/` portada (`aula/portada`), `/aula/` (adentro del programa, `pagina_aula.h`) y `/dron/` (LittleFS, sin modelos: `build-apk.js esp32` pone `Plataforma.SEGUIMIENTO` en false). `partitions.csv` (al lado del sketch): programa 1,5 MB, `senales` 64 KB, archivos 2,4 MB. `scripts/armar-web-esp32.js` genera `data/` (ignorada) y `scripts/armar-esp32.sh` arma todo. Los APK van por Releases (job `publicar`, solo en push a main).
+- **Lo viejo del aula** está en `posibles-implementaciones/aula-version-servidor/` (ok de Luciano del 29/11). En `backend/` quedan la app del dron y `api/dron-perfiles.php` con `includes/`, `config/` y un `sql/schema.sql` recortado. Todo lo que este archivo dice más abajo de `public-aula`, `capacitor-aula`, PlatformIO, Docker, `SERVIDOR_AULA` y la API es de esa versión.
+- **Cabina:** las cruces van sobre el video (`.cab-video` es un contenedor: `--lado` sale de `cqw`/`cqh`, entre 44 y 72 px). Botón del ojo con tres estados (`grupo5dron_controles_video`: visibles, tenues, ocultos; al ocultar se sueltan). Pantalla completa = clase `cab-completa` en el body (EMERGENCIA y Aterrizar quedan encima) + Fullscreen API en la web o `DronNativo.pantallaCompleta` en el APK; "atrás" sale (entrada en el historial). Celular parado: video cuadrado; acostado: botones al costado.
+- **Sketch:** `RAW_BUFFER_LENGTH 750`, `RECORD_GAP_MICROS 36000` y `USE_16_BIT_TIMING_BUFFER` van antes de IRremote.hpp. Volver a aprender reemplaza; el aprendizaje descarta lo captado antes y corta a los 60 s; `ServidorAula` suelta conexiones sin pedido. El formato de las señales guardadas no cambió.
+- **App:** los pedidos se abren sobre el WiFi aunque haya datos móviles (`Esp32.iniciar`); sin `material-icons` (vectores propios de Material).
+- **Pruebas:** `aula/pruebas/esp32-simulado.js` (mismos endpoints), `capturas_app.py` (app en un emulador en el CI, `capturas-aula.yml`), job `sketch-aula`.
+- El texto en el piso dice "Despegá para que el dron siga al objetivo. Ya en el aire, volvé a tocar Seguir." (despegar sigue deteniendo el seguimiento: decisión confirmada del 26/11).
+
+## Estado al 30/11/2026 (misma rama y PR 8: red del colegio, hosting e historial)
+
+- **Redes:** AP + STA. `WiFi.setAutoReconnect(false)` y un intento por minuto (buscar la red corta a los celulares de IR-UNIVERSAL). Claves en `secrets.h` (ignorado); sin él no compila y `armar-esp32.sh` usa `secrets.example.h`. El CI publica solo `littlefs.bin`: el programa lleva las claves adentro.
+- **Encontrar al ESP32:** `tareaAvisarIp` (tarea aparte, HTTPS con `useBuiltinCACertBundle`) manda la IP a `hosting/aula/ip.php`; `hosting/aula/` redirige; vence a los 30 minutos; solo IP de red local. mDNS `grupo5aula.local`.
+- **App del aula:** `Esp32.buscar()` (en 192.168.4.x solo la propia; si no, última, hosting, .local y propia) y `/status` tiene que decir `IR UNIVERSAL OK`. La dirección del hosting es `hosting=` en `gradle.properties`. HTTP permitido en general (Android no acepta rangos): el filtro es `esIpLocal`. `targetSdk` 36: con 37 Android pide un permiso aparte para la red local. No hace falta guardar nada más: las señales viven en el ESP32.
+- **Servidor ("hosting" en el código):** el VPS, contenedor `grupo5-web`, `https://40.160.138.65`. Sin deploy desde el CI (decisión del usuario: ninguna llave del servidor en GitHub): el CI publica en Releases y una persona corre `docker/desplegar.sh` (SFTP). `docker/` y `armar-paquete-servidor.py` volvieron a la raíz. Token: `ESP32_TOKEN` del `.env` = `HOSTING_TOKEN`. La IP va en la carpeta temporal del contenedor (el sitio es de solo lectura). La API y la base viejas se apagaron el 30/11 sin borrar datos (`aula-vieja/`, `grupo5-db` detenido y copia SQL en el servidor): `rsync` excluye `api`, `includes` y `config`, y `db` tiene `profiles`. No tocar el proxy ni control-aula. `/descargas` del ESP32 redirige ahí.
+- **Pantalla completa (1/12):** un solo botón `#btn-vuelo-completa` (Despegar en el piso, Aterrizar en vuelo, apagado mientras despega o aterriza; sale de `Dron.botonVuelo`, función pura, y de `enVuelo` del adaptador) y EMERGENCIA al lado, abajo al centro, 44 px de alto. Llaman a `_confirmarDespegue` y `_aterrizar` de siempre. Acostado, las cruces se achican lo justo para dejarles lugar. La pantalla normal no cambió (medida contra la versión anterior).
+- **Dron:** `grupo5dron_historial` (50, con fecha) y `grupo5dron_ultimo_objeto`. La velocidad, la inclinación y el seguimiento NO se guardan, a propósito (arrancan en Lenta y apagados).
 
 ## Estado al 26/11/2026 (rama `mejoras-entrega`, cabina simple)
 
@@ -347,8 +367,8 @@ Del 13/11:
 1. **Prueba en clase** con `docs/guia-pruebas-en-clase.md` (APK del PR #5: `Grupo5Dron-app-debug` y `Grupo5Aula-app-debug`). Traer los resultados, los informes y diagnósticos copiados.
 2. **Probar la cabina simple (26/11)** en el A06 (parado y acostado, 360 px, que EMERGENCIA no tape nada) y el seguimiento en vuelo con el Tello: ganancias, si confirma rápido y si las condiciones lo cortan seguido.
 3. **Corregir lo que salga de la prueba.** En especial: conexión y video del Tello, detección en el A06 (diagnóstico), seguimiento en vuelo (ganancias), códigos del aire real, si el relé es activo en alto o en bajo (`RELE_ACTIVO_EN_BAJO`), si el ESP32 aguanta con el cargador.
-4. **Mergear el PR #5** cuando Luciano lo apruebe y cerrar los PR #3 y #4.
-5. **Hosting** (`docs/despliegue-hosting.md`): completar `SERVIDOR_AULA` en `js/config-aula.js`, recompilar y probar el APK del aula contra HTTPS.
+4. **PR 8 (`correcciones-finales`)**: que Luciano lo pruebe con el celular, el dron y el ESP32. Al mergearlo se crea el primer Release; después, `docker/desplegar.sh` con esos APK.
+5. **Instalación:** `docker/desplegar.sh`, `secrets.h` con el token del servidor, y contraseñas nuevas (la vieja de IR-UNIVERSAL es pública). Guía: `docs/despliegue-hosting.md` y N11 a N14.
 6. **Firma fija de los APK:** que Luciano cargue el secreto `DEBUG_KEYSTORE_BASE64`.
 7. **Imprimir la carcasa** (confirmar medidas con calibre antes) y armarla con el profe.
 8. **Informe:** aplicar `docs/correcciones-informe.md` (Luciano habla con el profe lo de las dos apps).

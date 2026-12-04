@@ -1,8 +1,7 @@
 # Grupo 5 en el servidor con Docker, igual que RAC:
-#  - web: PHP 8.2 + Apache con la portada, las dos webs y la API (carpeta ./sitio, solo lectura)
-#  - db:  MariaDB con los datos en un volumen (sobreviven a cada actualización)
-# Se entra por la IP del servidor en el puerto 8086 (http, sin candado). Si algún día se le pone un
-# nombre con HTTPS, el proxy del servidor (Nginx Proxy Manager) entra por la red "proxy-network".
+#  - web: PHP 8.2 + Apache con la portada, aula/, descargas/ y dron/ (carpeta ./sitio, solo lectura)
+#  - db:  MariaDB del aula vieja, con los datos en un volumen. Con "profiles", actualizar no la prende ni la apaga.
+# El proxy del servidor (Nginx Proxy Manager) entra por la red "proxy-network"; también está el puerto 8086 (sin HTTPS).
 # Las claves están en el archivo .env del servidor (nunca en el repo).
 services:
   web:
@@ -16,8 +15,6 @@ services:
       - "8086:80"
     volumes:
       - ./sitio:/var/www/html:ro
-    depends_on:
-      - db
     networks:
       - proxy-network
       - interna
@@ -25,6 +22,7 @@ services:
   db:
     image: mariadb:10.11
     container_name: grupo5-db
+    profiles: [aula-vieja]
     restart: unless-stopped
     environment:
       TZ: America/Argentina/Buenos_Aires   # misma hora que PHP: el estado "en línea" del ESP32 compara las dos

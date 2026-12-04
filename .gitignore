@@ -1,7 +1,7 @@
 # Configuración con datos reales (nunca subir)
 backend/config/config.php
-posibles-implementaciones/aula-esp32/firmware/src/config.h
-posibles-implementaciones/aula-esp32/firmware/include/config.h
+posibles-implementaciones/aula-version-servidor/firmware/src/config.h
+posibles-implementaciones/aula-version-servidor/firmware/include/config.h
 
 # Dependencias
 node_modules/
@@ -12,15 +12,15 @@ capacitor/www/
 capacitor/android/
 capacitor/.gradle/
 capacitor/build/
-capacitor-aula/www/
-capacitor-aula/android/
-capacitor-aula/.gradle/
-capacitor-aula/build/
+posibles-implementaciones/aula-version-servidor/capacitor-aula/www/
+posibles-implementaciones/aula-version-servidor/capacitor-aula/android/
+posibles-implementaciones/aula-version-servidor/capacitor-aula/.gradle/
+posibles-implementaciones/aula-version-servidor/capacitor-aula/build/
 *.apk
 
 # PlatformIO
-posibles-implementaciones/aula-esp32/firmware/.pio/
-posibles-implementaciones/aula-esp32/firmware/.vscode/
+posibles-implementaciones/aula-version-servidor/firmware/.pio/
+posibles-implementaciones/aula-version-servidor/firmware/.vscode/
 
 # IDE
 .idea/
@@ -49,3 +49,13 @@ backend/public/api
 # Paquete para el servidor (lo genera scripts/armar-paquete-servidor.py) y APK bajados del CI
 dist/
 apk/
+
+# App del aula (Android Studio) y firmware (Arduino)
+aula/app-android/**/build/
+aula/app-android/.gradle/
+aula/app-android/.kotlin/
+aula/app-android/.idea/
+aula/app-android/local.properties
+aula/firmware-esp32/**/build/
+aula/firmware-esp32/**/data/
+aula/firmware-esp32/**/secrets.h

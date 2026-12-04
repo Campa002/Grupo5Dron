@@ -19,5 +19,8 @@ const Plataforma = {
         return window.Capacitor?.Plugins?.DronNative || null;
     },
 
+    /** false en la web que sirve el ESP32 (build-apk.js esp32): los modelos no entran, el seguimiento queda en el APK. */
+    SEGUIMIENTO: true,
+
     AVISO_WEB: 'Estás en la versión web: el dron real solo se maneja desde la app del celular.',
 };

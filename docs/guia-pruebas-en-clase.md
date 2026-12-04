@@ -10,11 +10,9 @@ Si algo falla, no te trabes: anotá, copiá los datos que dice la sección "Qué
 
 ### 0.1 Bajar los APK
 
-1. Entrá a GitHub → pestaña **Actions** → la última corrida verde del workflow en la rama `interfaz-bootstrap` (PR #6). Esta guía es para esa versión. Si algo sale mal, la de respaldo es la del PR #5 ("NO MERGEAR: para probar en clase"), que tiene la interfaz anterior (sin modo técnico por toques ni "Seguir objeto").
-2. Abajo de todo, en **Artifacts**, bajá los dos:
-   - `Grupo5Dron-app-debug` → la app del dron;
-   - `Grupo5Aula-app-debug` → la app del aula.
-3. Cada uno es un `.zip` con un `.apk` adentro. Pasalos al celular.
+1. Entrá al [PR 8](https://github.com/Campa002/Grupo5Dron/pull/8) → **Checks** → la última corrida verde (cuando esté en `main`: [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest)).
+2. En **Artifacts**, bajá los tres: `Grupo5Dron-app-debug`, `Grupo5Aula-app-debug` y `Grupo5Aula-esp32`.
+3. Los dos primeros son un `.zip` con un `.apk` adentro: pasalos al celular. El tercero trae `littlefs.bin`, para el ESP32.
 
 ### 0.2 Instalar en el celular
 
@@ -30,31 +28,13 @@ Prueba Tello, Sensores, el seguimiento con la cámara del celular, Diagnosticar,
 - **Apagar:** lo mismo, otros 5 toques ("Modo técnico apagado").
 - Queda guardado en el celular. **Para la clase, prendelo al empezar** (las pruebas C y D lo usan) y apagalo al final para ver la app como la ve un usuario.
 
-### 0.3 Preparar el servidor del aula en la notebook (XAMPP)
+### 0.3 Cargar el ESP32
 
-En clase no hace falta el hosting: el aula se prueba con la notebook como servidor y el **navegador** del celular. La web usa sola la API de la notebook (no se configura nada). El APK del aula todavía no tiene servidor (necesita el hosting con HTTPS): si lo abrís, el login muestra "Falta configurar el servidor del aula" y no deja entrar; eso es lo esperado.
+Con la placa por USB, seguí [Cómo cargar el proyecto en el ESP32](despliegue-hosting.md), opción A. No hace falta notebook con servidor ni internet en clase.
 
-1. En `C:\xampp\htdocs\` armá esta estructura (copiando del repo):
-   - `htdocs\api\` ← `backend\api\`
-   - `htdocs\config\` ← `backend\config\` (con tu `config.php`)
-   - `htdocs\includes\` ← `backend\includes\`
-   - `htdocs\aula\` ← `backend\public-aula\`
-2. En phpMyAdmin: creá la base `grupo5dron_db` e importá `backend\sql\schema.sql` (borra y vuelve a crear todo: así arranca limpia, con el proyector y el aire sin códigos).
-3. En `config.php`: `esp32_token` igual al de `config.h` del ESP32.
-4. Prendé Apache y MySQL. Probá en la notebook: `http://localhost/aula/` → tiene que aparecer el login.
-5. Anotá la IP de la notebook en la red que van a usar (`ipconfig` en PowerShell, "Dirección IPv4"): ______________
-6. Si el celular no llega a `http://IP/aula/`, en el firewall de Windows permití Apache en redes privadas.
+### 0.4 Sacar la app vieja del aula
 
-**Red:** la notebook, el ESP32 y el celular tienen que estar en la **misma red WiFi de 2,4 GHz** (el ESP32 no ve 5 GHz). Si la red de la escuela bloquea, usá la zona WiFi (hotspot) de otro celular.
-
-### 0.4 Preparar el ESP32
-
-1. Copiá `src/config.h.example` como `src/config.h` y completá:
-   - `WIFI_SSID` y `WIFI_PASSWORD` de la red de la clase;
-   - `API_URL` = `http://IP-de-la-notebook/api/esp32.php` (con `http://`, no `https://`);
-   - `ESP32_TOKEN` = el mismo de `config.php`;
-   - `RELE_ACTIVO_EN_BAJO` (si ya sabés si tu relé es activo en bajo o en alto; si no, se averigua en la prueba A2).
-2. Llevá la notebook con PlatformIO (VS Code) para subir el banco de pruebas y después el firmware. Los pasos están en el README del firmware, sección "Primer arranque".
+La app nueva del aula es otra (antes era la del servidor): desinstalá la vieja "Grupo 5 Aula" para no confundirte.
 
 ### 0.5 Preparar el dron
 
@@ -85,8 +65,7 @@ En clase no hace falta el hosting: el aula se prueba con la notebook como servid
 
 | Minutos | Bloque | Qué se necesita |
 | :--- | :--- | :--- |
-| 0 a 10 | A. Circuito del aula, sin 220 V (banco de pruebas) | ESP32, notebook con PlatformIO, controles remotos |
-| 10 a 25 | B. App del aula con el ESP32 | Notebook con XAMPP, misma red WiFi |
+| 0 a 25 | A. ESP32 y app del aula, sin 220 V | ESP32 cargado, cargador, controles remotos |
 | 25 a 35 | C. App del dron sin dron (cámara del celular) | Solo el celular |
 | 35 a 45 | D. Dron en el piso, sin volar | Tello prendido, celular en su WiFi |
 | 45 a 60 | E. Vuelo con botones | Espacio libre, alguien en EMERGENCIA |
@@ -97,89 +76,88 @@ Si sobra tiempo, al final: H. Luces con 220 V (solo con el profe).
 
 ---
 
-## A. Circuito del aula, sin 220 V (banco de pruebas)
+## A. ESP32 y app del aula, sin 220 V
 
-Todo con el ESP32 alimentado por USB (de la notebook o del cargador). **Sin 220 V conectado al relé.**
+Todo con el ESP32 alimentado por USB. **Sin 220 V conectado al relé.**
 
-### A1. Subir el banco de pruebas
-- **Hacer:** en la notebook, subí `tests/test_hardware.ino` (README del firmware, "Primer arranque", paso 3). Abrí el monitor serie a 115200.
-- **Debería:** aparece el menú "BANCO DE PRUEBAS DE HARDWARE" con las opciones 1 a 4.
+### N1. Arranque y red
+- **Hacer:** con la placa ya cargada, abrí el monitor serie (115200) y buscá la red WiFi en el celular.
+- **Debería:** sin clic del relé al arrancar; "Wi-Fi iniciado correctamente", IP 192.168.4.1; la red **IR-UNIVERSAL** aparece y deja entrar con la contraseña.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
-### A2. Relé (y si es activo en alto o en bajo)
-- **Hacer:** mandá `1`.
-- **Debería:** el relé hace **clic al prender y clic al apagar** (2 segundos entre medio). Al arrancar el ESP32 tiene que estar apagado (sin clic, LED del relé apagado).
-- **Si hace al revés** (arranca prendido y "prende" cuando debería apagar): el relé es activo en alto. Cambiá `RELE_ACTIVO_EN_BAJO` a `0` en `config.h` y en `test_hardware.ino`.
+### N2. Luces (relé, GPIO 26)
+- **Hacer:** desde la web `http://192.168.4.1` y desde la app: Encender y Apagar.
+- **Debería:** un clic por orden, y la web y la app muestran el mismo estado (tarda hasta 8 s en verse en la otra). Si prende al revés: `RELE_PRENDIDO HIGH`.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Activo en: ☐ bajo ☐ alto — Qué pasó: ____________________
 
-### A3. LEDs IR
-- **Hacer:** mandá `2` y mirá los LEDs IR **con la cámara del celular** (el ojo no ve el infrarrojo).
-- **Debería:** **los dos LEDs** parpadean 5 veces en la pantalla del celular (violeta o blanco). Si la cámara de atrás no lo muestra, probá con la de adelante.
+### N2b. LEDs IR
+- **Hacer:** después de aprender una señal (N3), transmitila mirando los LEDs **con la cámara del celular**.
+- **Debería:** los dos parpadean. Si la cámara de atrás no lo muestra, probá con la de adelante.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — ¿Los dos? ☐ sí ☐ uno solo ☐ ninguno — Qué pasó: ____________________
 
-### A4. Receptor con el control del proyector
-- **Hacer:** mandá `3`, apuntá el control del proyector al KY-022 (a menos de 1 m) y apretá encender.
-- **Debería:** aparece "SEÑAL DETECTADA" con protocolo, código, bits y pulsos. Anotá:
-  - Protocolo: ________ Bits: ______ Pulsos: ______ ¿Dice CORTADA? ☐ sí ☐ no
+### N3. Aprender y transmitir el proyector (GPIO 15 y 18)
+- **Hacer:** Agregar dispositivo → Proyector → Encendido; apretá el botón del control a menos de 1 m del receptor. Después Aprender apagado. Transmití los dos.
+- **Debería:** "Listo: la señal quedó guardada" y el proyector obedece a los dos.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
-### A5. Receptor con el control del aire acondicionado
-- **Hacer:** igual que A4, con el control del aire (apretá encender, con la temperatura y el modo que usarían en clase).
-- **Debería:** "SEÑAL DETECTADA". Los aires mandan códigos **largos**: lo normal es un protocolo de aire (por ejemplo COOLIX, DAIKIN, GREE, MIDEA, LG, SAMSUNG_AC) con muchos bits (más de 100), o UNKNOWN con muchos pulsos (200 a 600). **No tiene que decir CORTADA.**
-  - Protocolo: ________ Bits: ______ Pulsos: ______ ¿Dice CORTADA? ☐ sí ☐ no
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
-- **Si sale UNKNOWN con pocos pulsos (menos de 50) o CORTADA:** copiame todo lo que salió en el monitor serie.
+### N4. Aprender y transmitir el aire (código largo)
+- **Hacer:** igual con el aire. En el monitor serie mandá `L` y anotá "Duraciones".
+- **Debería:** entre 200 y 700 duraciones, y el aire obedece. Si dice "demasiado larga", apretá una sola vez.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Duraciones: ____ — Qué pasó: ____________________
 
----
-
-## B. App del aula con el ESP32 (sin 220 V)
-
-### B1. Subir el firmware real y ver que se conecta
-- **Hacer:** subí el firmware (`pio run --target upload`, README del firmware, "Primer arranque", paso 5) y mirá el monitor serie.
-- **Debería:** se conecta al WiFi, muestra su IP y "Heartbeat" cada 10 segundos sin errores.
+### N5. Seguir aprendiendo después de transmitir
+- **Hacer:** transmití tres veces seguidas y después volvé a aprender una señal.
+- **Debería:** espera el control (no guarda sola lo que acaba de transmitir) y la reemplaza.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
-### B2. Entrar a la app del aula
-- **Hacer:** en el **navegador** del celular (en la misma red), entrá a `http://IP-de-la-notebook/aula/` e iniciá sesión con `piris@grupo5dron.local` / `password`.
-- **Debería:** te pide cambiar la contraseña (poné una nueva y anotala) y después muestra "Control del aula" con Luces, Proyector, Aire acondicionado y "04 — Aprender código". Arriba: "Equipo del aula en línea" con punto verde.
+### N6. Memoria
+- **Hacer:** aprendé todas las señales que usarían en el aula. Desenchufá y volvé a enchufar.
+- **Debería:** siguen todas. Si avisa "la memoria está llena", anotá cuántas entraron.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Entraron: ____ — Qué pasó: ____________________
+
+### N7. Datos móviles prendidos y varios celulares
+- **Hacer:** con los datos móviles prendidos, usá la app (no la web). Después, tres celulares a la vez: uno transmite, otro mira la web y otro aprende.
+- **Debería:** la app anda aunque la red no tenga internet (el navegador puede pedir que apagues los datos). Nada se cuelga más de un par de segundos.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
-### B2b. APK del aula (sin servidor todavía)
-- **Hacer:** abrí la app "Grupo 5 Aula" en el celular.
-- **Debería:** el login muestra "Falta configurar el servidor del aula", el botón Ingresar queda apagado y no pide ninguna dirección. (Es lo esperado hasta tener el hosting.)
+### N8. Sin la red
+- **Hacer:** apagá el WiFi del celular con la app abierta.
+- **Debería:** "Conectate al WiFi del colegio o a la red IR-UNIVERSAL." y Reintentar.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
-### B3. Aprender el código del proyector
-- **Hacer:** en "04 — Aprender código" elegí Proyector → Encender y tocá **Aprender**. Cuando diga "Escuchando", apuntá el control del proyector al receptor y apretá encender **una vez**.
-- **Debería:** en unos segundos dice "Código guardado para Proyector: Encender (protocolo …, … bits)". El botón Encender del proyector se habilita.
-- Repetí con Proyector → Apagar.
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Protocolo que guardó: ________ — Qué pasó: ____________________
+### N9. Alimentación por el cargador
+- **Hacer:** pasá el ESP32 al cargador de celular (5 V, 1 A o más). Transmití y prendé el relé varias veces.
+- **Debería:** no se reinicia y la red no se corta.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Cargador (A): ____ — Qué pasó: ____________________
 
-### B4. Prender y apagar el proyector
-- **Hacer:** apuntá **una de las cápsulas** al proyector y tocá Encender. Después Apagar.
-- **Debería:** el proyector se prende y se apaga. Aparece "Proyector: encender: listo".
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Distancia: ____ m — Qué pasó: ____________________
+### N10. Portada y web del dron desde el ESP32
+- **Hacer:** en el navegador, `http://192.168.4.1/`. Entrá al aula, volvé, entrá al dron y volá el simulador. Tocá **Descargar app** con un celular con internet (en el WiFi del colegio).
+- **Debería:** la primera vez el dron tarda unos segundos en cargar; después es más rápido. No aparecen Seguir persona ni Seguir objeto. Se abre la página de descargas del hosting.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — ¿Cuánto tardó la primera vez? ____ s — Qué pasó: ____________________
 
-### B5. Aprender y usar el aire (código largo)
-- **Hacer:** Aprender código → Aire acondicionado → Encender (con el control en la temperatura y el modo que quieran). Después Apagar. Después apuntá **la otra cápsula** al aire y probá Encender y Apagar desde la app.
-- **Debería:** "Código guardado" con un protocolo de aire o UNKNOWN; el aire se prende y se apaga. Mientras tanto, el proyector **no** tiene que reaccionar (cada aparato responde solo a su código).
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Protocolo: ________ Bits: ______ — Qué pasó: ____________________
-- **Ojo:** en muchos aires el código lleva la temperatura completa. Si aprendés "Subir temperatura" con el control en 24 °C, ese botón siempre deja el aire en 24 °C (no sube de a un grado). Probalo y anotá cómo se comporta.
+### N11. Las dos redes a la vez
+- **Hacer:** con `secrets.h` completo, mirá el monitor serie al arrancar. Conectá un celular a IR-UNIVERSAL y otro al WiFi del colegio.
+- **Debería:** "Wi-Fi iniciado correctamente", "WiFi del colegio: conectado, IP ..." y "Aviso de la IP al hosting: listo (200)". Los dos celulares manejan las luces.
+- **Hacer después:** dejá al ESP32 sin el WiFi del colegio (por ejemplo, con la clave mal en `secrets.h`) y usá IR-UNIVERSAL cinco minutos.
+- **Debería:** IR-UNIVERSAL sigue andando; como mucho, un corte de un par de segundos por minuto. Al volver el colegio, se conecta solo en uno o dos minutos.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — IP: ____________ — Si el aviso falló, el número: ____ — Qué pasó: ____________________
 
-### B6. Subir y bajar la temperatura (si da el tiempo)
-- **Hacer:** aprendé Subir temperatura y Bajar temperatura (aparecen en la sección del aire cuando tienen código). Probalos.
-- **Debería:** el aire cambia la temperatura (ver la nota de B5).
+### N12. En el WiFi del colegio
+- **Hacer:** en un celular en ese WiFi: (1) escaneá el QR de la carcasa; (2) abrí la app del aula; (3) probá `http://grupo5aula.local/aula/`; (4) apagá y prendé el ESP32 y repetí.
+- **Debería:** 1, 2 y 4 llegan al aula sin escribir ninguna dirección. El 3 puede no andar: es un extra. Con el ESP32 desenchufado más de 30 minutos, el QR dice "El equipo del aula no está conectado".
+- **Resultado:** QR ☐ sí ☐ no — App ☐ sí ☐ no — .local ☐ sí ☐ no — Qué pasó: ____________________
+
+### N13. ¿El WiFi del colegio aísla a los celulares?
+Algunas redes no dejan que los dispositivos se vean entre sí. Desde el código no se puede saber.
+- **Hacer:** si N11 dio "conectado" y "listo" pero N12 no abre, con una notebook en **el mismo WiFi** corré `ping IP-DEL-ESP32` y `curl http://IP-DEL-ESP32/status`. Antes, fijate que la notebook tenga una IP parecida (`ipconfig`).
+- **Si contesta** `IR UNIVERSAL OK`: no aísla. Revisá los datos móviles del celular o la IP que da `https://40.160.138.65/aula/ip.php`.
+- **Si no contesta ninguno:** la red aísla a los clientes (o separa los WiFi en redes distintas). Anda el resto, pero en ese WiFi no se llega al ESP32: **se usa IR-UNIVERSAL**. La única solución es que quien administra el WiFi lo permita para el ESP32.
+- **Resultado:** ☐ No aísla ☐ Aísla — Qué pasó: ____________________
+
+### N14. Descargas
+- **Hacer:** después de correr `docker/desplegar.sh`, en un celular con datos móviles abrí `https://40.160.138.65/descargas/` y bajá los dos APK (uno con el botón y otro con el QR).
+- **Debería:** se instalan encima de los anteriores, sin desinstalar (si está cargada la firma fija).
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
-
-### B7. Luces (relé) sin 220 V
-- **Hacer:** entrá como `admin@grupo5dron.local` / `password` (cambiá la contraseña), andá a Administración → Configuración y activá "Relé habilitado". Volvé al aula y tocá "Encender luces" y "Apagar luces".
-- **Debería:** el relé hace clic al encender y al apagar; aparece "Luces: encender: listo". Antes de habilitarlo, tiene que decir que el relé está desactivado.
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
-
-### B8. Alimentación por el cargador
-- **Hacer:** desenchufá el ESP32 de la notebook y enchufalo al **cargador de celular** (5 V, 1 A o más). Repetí B4 (proyector) y B7 (relé) a la vez varias veces.
-- **Debería:** el ESP32 no se reinicia (en la app sigue "en línea") y el relé y los LEDs andan igual.
-- **Resultado:** ☐ Anduvo ☐ No anduvo — Cargador usado (A): ____ — Qué pasó: ____________________
 
 ---
 
@@ -199,6 +177,11 @@ Todo con el ESP32 alimentado por USB (de la notebook o del cargador). **Sin 220 
   - la tarjeta de Estado pasa de "Buscando objetivo..." (naranja) a "Confirmando: Persona (n/8)" y a "Siguiendo: Persona" (verde);
   - arriba a la derecha del video, la cantidad de FPS.
 - Anotá los FPS: ______ y cuánto tarda en pasar a "Siguiendo": ______ s
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### C2b. Lo guardado
+- **Hacer:** después de C2, cerrá la app del todo (sacala de las recientes) y abrila: entrá a la cabina y bajá hasta Historial de detección. Tocá **Limpiar**, cerrala y volvé a abrir.
+- **Debería:** la primera vez está lo de antes, con fecha y hora; después de Limpiar, no vuelve. La velocidad arranca en Lenta y la inclinación apagada.
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 
 ### C3. Diagnóstico (sobre todo si queda en "Buscando")
@@ -250,9 +233,19 @@ Celular conectado al WiFi del Tello (`TELLO-…`). Los datos móviles pueden que
 - **Debería:** "Conectado (en tierra)", batería y altura sobre el video, video del Tello sin cuadros rotos, "Despegar" habilitado (si dice "Esperando datos del dron…", esperá unos segundos).
 - **Resultado:** ☐ Anduvo ☐ No anduvo — ¿Video con cuadros rotos? ☐ sí ☐ no — Qué pasó: ____________________
 
+### D2b. Cruces sobre el video y pantalla completa
+- **Hacer:** sin despegar, tocá el botón del ojo tres veces. Cerrá la app y volvé a entrar. Tocá el botón de pantalla completa; salí con "atrás"; entrá otra vez y salí con el mismo botón.
+- **Debería:** las cruces pasan de visibles a más transparentes y a ocultas, y al volver a entrar quedan como estaban. En pantalla completa se acuesta la pantalla, se esconden las barras de Android y se ven las cruces y, abajo entre ellas, Despegar y EMERGENCIA (roja); "atrás" sale sin irse de la cabina. Nada se pisa, parado ni acostado.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
+### D2c. Despegar y aterrizar desde la pantalla completa
+- **Hacer:** con el dron conectado y 3 × 3 m libres, entrá a pantalla completa. Tocá Despegar y confirmá. Ya en el aire, tocá Aterrizar. Despegá otra vez desde la pantalla completa y, a poca altura, tocá EMERGENCIA.
+- **Debería:** Despegar pide la confirmación de siempre; mientras sube dice "Despegando…" y no se puede tocar; en el aire dice Aterrizar; mientras baja dice "Aterrizando…"; en el piso vuelve a Despegar. EMERGENCIA corta los motores como en la pantalla normal. En ningún momento hay que salir de la pantalla completa, y los dos botones no tapan las cruces ni los botones de arriba.
+- **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
+
 ### D3. Seguimiento en el piso: solo marca, no manda nada
 - **Hacer:** con el dron en la mano (o sobre una mesa) apuntando a una persona a 2 o 3 m, tocá **Seguir persona** (fila de arriba).
-- **Debería:** recuadro en la cara con la etiqueta "Persona 9x %", "Siguiendo: Persona" y el cartel "En el piso solo marca el objetivo. Despegá y tocá Seguir para que el dron lo siga." Los motores no arrancan y el dron no hace nada. El botón pasa a decir "Detener seguimiento" y "Seguir objeto" se oculta.
+- **Debería:** recuadro en la cara con la etiqueta "Persona 9x %", "Siguiendo: Persona" y el cartel "Despegá para que el dron siga al objetivo. Ya en el aire, volvé a tocar Seguir." Los motores no arrancan y el dron no hace nada. El botón pasa a decir "Detener seguimiento" y "Seguir objeto" se oculta.
 - **Hacer después:** tocá **Detener seguimiento**.
 - **Debería:** "Seguimiento detenido." y el botón vuelve a decir "Seguir persona". (Si en vez de eso despegás con el seguimiento andando, se detiene solo con el aviso "Seguimiento detenido para despegar. En el aire, tocá Seguir…": se ve en F1.)
 - **Resultado:** ☐ Anduvo ☐ No anduvo — FPS: ____ — Qué pasó: ____________________

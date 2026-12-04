@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Grupo 5</title>
+<link rel="icon" href="dron/favicon.ico">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#e2e8f0;font:1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:70rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+h1,h2,p{margin:0}
+h1{font-size:1.5rem;text-transform:uppercase}
+h2{font-size:1.125rem;text-transform:uppercase;margin-bottom:.5rem}
+.etiqueta{font-size:.75rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#93c5fd;margin-bottom:.25rem}
+.suave{color:#a3afc2;font-size:.875rem}
+.grilla{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));margin:1.5rem 0}
+.tarjeta{display:flex;flex-direction:column;border:1px solid #24344f;border-radius:.5rem;background:#111b2e;padding:1rem;min-width:0}
+.tarjeta .suave{flex:1;margin-bottom:1rem}
+.boton{display:flex;align-items:center;justify-content:center;min-height:2.75rem;padding:.375rem .875rem;border:1px solid #2563eb;border-radius:.375rem;color:#93c5fd;text-decoration:none}
+.boton:hover{background:#1e293b}
+.boton.principal{background:#2563eb;color:#fff}
+.boton.principal:hover{background:#1d4ed8}
+.boton:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<p class="etiqueta">EEST N&deg; 1 Vicente L&oacute;pez</p>
+<h1>Grupo 5: control del aula y del dron</h1>
+<div class="grilla">
+  <section class="tarjeta">
+    <h2>Aula</h2>
+    <p class="suave">Luces, proyector, aire y otros equipos del aula.</p>
+    <a class="boton principal" href="aula/">Entrar al aula</a>
+  </section>
+  <section class="tarjeta">
+    <h2>Dron</h2>
+    <p class="suave">Pr&aacute;ctica con un dron simulado. El dron real se maneja desde la app, conectada a su WiFi (TELLO-...).</p>
+    <a class="boton" href="dron/">Entrar al simulador</a>
+  </section>
+</div>
+<section class="tarjeta">
+  <p class="etiqueta">Apps para Android</p>
+  <h2>Instalar en el celular</h2>
+  <p class="suave">Para descargar hace falta internet: el WiFi del colegio tiene; IR-UNIVERSAL no.</p>
+  <a class="boton" href="/descargas">Descargar app</a>
+</section>
+</main>
+</body>
+</html>

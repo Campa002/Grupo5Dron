@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El ESP32 habla HTTP sin cifrar y en el WiFi del colegio su dirección cambia: acá no se puede permitir
+     un rango, así que el filtro está en Esp32Api.kt (solo direcciones de red local). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

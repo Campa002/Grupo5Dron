@@ -30,12 +30,17 @@ Inicio o menú → **Prueba Tello** → **Probar conexión**. Revisa cinco cosas
 Se usa con el celular parado o acostado. Es igual en el APK y en la web (en la web usa el Simulador, no el dron).
 
 - **EMERGENCIA** (rojo, siempre visible): apaga los motores en el acto; el dron cae. Con el celular parado está abajo; acostado, arriba a la derecha.
-- **Sobre el video:** estado de la conexión, batería y altura (los FPS, solo en el modo técnico).
+- **Sobre el video:** estado de la conexión, batería y altura (los FPS, solo en el modo técnico) y las dos cruces: la de la izquierda sube, baja y gira; la de la derecha avanza, retrocede y va de costado.
+- **Botón del ojo** (arriba a la izquierda del video): cambia las cruces entre visibles, más transparentes (siguen andando) y ocultas. Queda guardado.
+- **Botón de pantalla completa** (arriba a la derecha del video): el video ocupa toda la pantalla, acostada, con las cruces encima. Abajo, entre las cruces, quedan dos botones más chicos:
+  - **Despegar / Aterrizar**: en el piso dice Despegar (pide la misma confirmación de siempre); en el aire dice Aterrizar. Mientras despega o aterriza queda apagado y dice "Despegando…" o "Aterrizando…".
+  - **EMERGENCIA**, en rojo: corta los motores en el aire, igual que en la pantalla normal. No es lo mismo que Aterrizar: usala solo si algo sale mal.
+
+  Se sale con el mismo botón o con "atrás". La pantalla normal no cambia.
+- **Debajo del video** (al costado, con el celular acostado), en dos columnas:
+  - **Despegar** (pide confirmación; solo se habilita cuando llegan datos del dron) e **Inclinación: apagada** (ver "Inclinación").
+  - **Aterrizar** y, al lado, **Seguir persona** y **Seguir objeto** (ver "Seguimiento").
 - **Velocidad:** Lenta, Normal o Rápida (siempre arranca en Lenta).
-- **Fila de arriba**, en dos columnas:
-  - **Despegar** (pide confirmación; solo se habilita cuando llegan datos del dron) y **Aterrizar**.
-  - **Inclinación: apagada** (ver "Inclinación"), **Seguir persona** y **Seguir objeto** (ver "Seguimiento").
-- **Debajo, dos cruces:** "Subir y bajar · Girar" y "Avanzar · De costado". Con el celular acostado, los rótulos de las cruces no se muestran.
 - **Abajo (deslizando):** la sección **Seguimiento** (ver más abajo).
 - **Pie:** "Volá con supervisión y con 3 × 3 m libres de personas".
 
@@ -49,7 +54,7 @@ Se usa con el celular parado o acostado. Es igual en el APK y en la web (en la w
 
 Con la inclinación prendida, inclinar el celular mueve el dron hacia adelante, atrás y los costados.
 
-- Se prende con el botón **Inclinación: apagada** de la fila de arriba.
+- Se prende con el botón **Inclinación: apagada**, debajo del video. En la versión web desde una dirección sin HTTPS, el navegador no da los sensores.
 - No hay que calibrar: al prenderla, la posición del celular en ese momento es "quieto". Aparece "Inclinación prendida: esta posición es quieto". Sostené el celular como vas a volar antes de tocarla.
 - Si la pantalla gira, la inclinación se apaga. Hay que volver a prenderla.
 - Prender la inclinación detiene el seguimiento. Tocar **Seguir persona** o **Seguir objeto** apaga la inclinación.
@@ -99,7 +104,8 @@ Los primeros segundos después de tocar Seguir dice "Preparando para seguir...".
   - "Siguiendo: Persona" (verde);
   - "Objetivo perdido" (rojo).
 - **Análisis de confianza** (solo mientras sigue): barras con el porcentaje del objetivo y de los candidatos más fuertes.
-- **Historial de detección** (solo mientras sigue): cuándo empezó a seguir y cuándo lo perdió (los últimos 20). **Limpiar** lo vacía.
+- **Historial de detección:** cuándo empezó a seguir y cuándo lo perdió, con fecha, hora y porcentaje (los últimos 50). Queda guardado en el teléfono: al volver a abrir la app sigue ahí. **Limpiar** lo borra.
+- **Qué recuerda la app al cerrarla:** el historial, los objetos propios, el último objeto elegido en la lista (solo queda marcado), cómo dejaste los controles sobre el video y los ajustes del modo técnico. **Qué no:** la velocidad (siempre arranca en Lenta), la inclinación y el seguimiento (siempre arrancan apagados), por seguridad.
 - El comando exacto (rc) se ve solo en el modo técnico.
 - **Diagnosticar** (modo técnico): si queda siempre "Buscando", revisa la imagen, la placa de video, el detector con una foto de prueba y lo que ve, y dice qué falla. **Copiar diagnóstico** lo copia.
 - **Seguimiento con la cámara del celular** (modo técnico): la misma pantalla, pero con la cámara del celular y sin dron; nunca le manda nada al dron.

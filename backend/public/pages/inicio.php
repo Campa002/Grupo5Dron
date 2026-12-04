@@ -8,7 +8,7 @@
 
     <p class="alert alert-info small solo-web" data-aviso-web></p>
     <a href="#/dron" class="btn btn-primary btn-lg w-100 py-3 mb-3">Entrar a la cabina</a>
-    <p class="small text-body-secondary mb-5">Video, botones de mando, inclinación del celular y seguimiento de personas u objetos.</p>
+    <p class="small text-body-secondary mb-5">Video, botones de mando<span class="con-seguimiento">, inclinación del celular y seguimiento de personas u objetos</span>.</p>
 
     <!-- Modo técnico: pantallas de prueba y diagnóstico -->
     <div class="solo-tecnico">
@@ -18,7 +18,7 @@
                 <span class="d-block fw-semibold">Prueba Tello</span>
                 <span class="d-block small text-body-secondary">Revisa la conexión, la batería, los datos y el video sin despegar.</span>
             </a>
-            <a href="#/seguimiento" class="list-group-item list-group-item-action py-3">
+            <a href="#/seguimiento" class="con-seguimiento list-group-item list-group-item-action py-3">
                 <span class="d-block fw-semibold">Seguimiento con la cámara del celular</span>
                 <span class="d-block small text-body-secondary">Prueba el seguimiento sin el dron (nunca le manda nada).</span>
             </a>

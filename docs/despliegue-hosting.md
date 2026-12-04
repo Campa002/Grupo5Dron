@@ -1,202 +1,131 @@
-# Subir el proyecto al servidor, paso a paso
+# Cómo cargar el proyecto en el ESP32 y en el hosting
 
-El proyecto está en **nuestro servidor con Docker** (el mismo donde está RAC). Hay dos formas de entrar:
+- **ESP32** (queda instalado en el aula): es el servidor del aula. Sirve la portada, la web del aula y la del dron, y maneja los equipos.
+- **Servidor (VPS):** página de descargas de los APK y la dirección fija que encuentra al ESP32 en el WiFi del colegio.
+- **Dron:** no usa ninguno de los dos. El celular se conecta al WiFi del Tello.
 
-| Dirección | Para qué |
-| :--- | :--- |
-| **https://40.160.138.65/** | La principal: la IP con candado (HTTPS). La usan el APK del aula, el ESP32 y la cámara del celular en el navegador. Anda en cualquier red, porque no necesita ningún DNS. |
-| https://grupo5.40-160-138-65.sslip.io/ | La misma, escrita como nombre. Algunas redes (sus DNS) bloquean sslip.io y dicen "No se puede acceder a este sitio web" (DNS_PROBE_FINISHED_NXDOMAIN): ahí usá la IP. |
-| http://40.160.138.65:8086/ | Por la IP, sin candado. Sirve para mirar la portada y las webs; el APK del aula y la cámara no funcionan sin HTTPS. |
+| Dirección | Qué es |
+|---|---|
+| `http://192.168.4.1/` (red IR-UNIVERSAL) | Portada del ESP32 |
+| `http://192.168.4.1/aula/` y `/dron/` | Web del aula y web del dron (simulador, sin seguimiento) |
+| `https://40.160.138.65/aula/` (WiFi del colegio) | Lleva a la web del aula, esté en la IP que esté. Es el QR de la carcasa |
+| `http://grupo5aula.local/aula/` (WiFi del colegio) | Lo mismo, sin el servidor. No anda en todos los celulares |
+| `https://40.160.138.65/descargas/` | Los APK |
 
-No hay ningún dominio comprado. El certificado de la IP es de Let's Encrypt (perfil "shortlived": dura unos 6 días y se renueva solo cada 3). `grupo5.40-160-138-65.sslip.io` es la misma IP escrita como nombre (el servicio gratis sslip.io la traduce sola), con su propio certificado.
+La dirección del servidor está en dos lugares: `secrets.h` (`HOSTING_URL`) y `aula/app-android/gradle.properties` (`hosting=`). También responde `https://grupo5.40-160-138-65.sslip.io/`, pero algunas redes bloquean sslip.io: por eso se usa la IP.
 
-- **Parte A:** cómo se instala y se actualiza en ese servidor. Es un solo comando.
-- **Parte B:** cómo subirlo a un hosting común (cPanel), por si algún día hace falta.
+# Parte 1: el ESP32
 
-En los dos casos hace falta PHP 8 y MySQL (o MariaDB).
+## Qué se sube
 
-# Parte A: nuestro servidor con Docker
+Son dos cosas, y se pueden subir por separado:
 
-## Qué hay en el servidor
+1. **El programa** (el sketch). Trae adentro la web del aula.
+2. **Los archivos** (LittleFS): la portada y la web del dron, comprimidas.
 
-En la carpeta `server/grupo5/` del servidor:
+Reparto de los 4 MB (`partitions.csv`, al lado del sketch; el Arduino IDE la usa sola):
 
-| Archivo o carpeta | Qué es |
-| :--- | :--- |
-| `sitio/` | La portada, las dos webs, la API y los APK (lo que arma `scripts/armar-paquete-servidor.py`). |
-| `docker-compose.yml`, `Dockerfile` | Dos contenedores: `grupo5-web` (PHP 8.2 + Apache) y `grupo5-db` (MariaDB). |
-| `.env` | Las claves (base de datos, JWT y token del ESP32). Se crean solas, al azar, la primera vez. **Solo están ahí.** |
-| `CLAVES-INICIALES.txt` | La contraseña inicial de cada cuenta, al azar. La app obliga a cambiarla al entrar. |
+| Parte | Tamaño | Ocupa |
+|---|---|---|
+| Programa | 1,5 MB | 1,2 MB |
+| Señales aprendidas | 64 KB | según cuántas haya (hasta 20) |
+| Archivos de la web | 2,4 MB | 0,4 MB |
 
-El contenedor web publica el puerto 8086 del servidor. La base de datos no abre ningún puerto.
+No hay lugar para actualizar por WiFi (no se usa).
+
+## Cargarlo
+
+El programa lleva las claves de `secrets.h`, así que se compila en la PC de quien lo instala: el CI no publica el programa.
+
+1. **Claves:** copiá `secrets.example.h` como `secrets.h` y completalo ([cuáles son](../aula/firmware-esp32/README.md#secretsh)).
+2. **Programa:** en Arduino IDE abrí `aula/firmware-esp32/sketch_nov17a/sketch_nov17a.ino`, placa **ESP32 Dev Module**, y subí. Si es la primera vez con la tabla nueva, en Herramientas poné **Erase All Flash Before Sketch Upload: Enabled** una sola vez (**borra las señales aprendidas**).
+3. **Archivos**, de una de estas dos formas:
+   - Con el archivo del CI: bajá `littlefs.bin` del artefacto `Grupo5Aula-esp32` (o `esp32-archivos.bin` de Releases, es el mismo) y grabalo. Cambiá `COM3` por tu puerto:
+
+     ```
+     pip install esptool
+     esptool --chip esp32 --port COM3 write-flash 0x1A0000 littlefs.bin
+     ```
+
+   - Con Node (`node scripts/armar-web-esp32.js`) y el complemento [arduino-littlefs-upload](https://github.com/earlephilhower/arduino-littlefs-upload) (un `.vsix` en la carpeta `plugins` de Arduino IDE 2). Con el monitor serie cerrado: `Ctrl + Shift + P` → **Upload LittleFS to Pico/ESP8266/ESP32**.
+
+Subir el programa o los archivos no borra las señales. Si los archivos no están, el ESP32 igual anda: en `/` muestra la web del aula.
+
+Todo junto, con Node y arduino-cli (núcleo `esp32` e `IRremote`), desde Git Bash: `bash scripts/armar-esp32.sh`. Deja en `dist/esp32/` el programa, `littlefs.bin` y `esp32-completo.bin` (va en `0x0`, borra las señales). Usa tu `secrets.h`: no compartas esos archivos.
+
+# Parte 2: el servidor
+
+Es nuestro VPS con Docker y Nginx Proxy Manager. Grupo 5 está en `~/server/grupo5/`, contenedor `grupo5-web` (PHP 8.2 + Apache). El HTTPS ya está hecho (`docker/proxy-https.conf` es una copia de referencia).
+
+**No hay que tocar el proxy.** `~/proxy/data/nginx/custom/http.conf` tiene también el bloque de control-aula: no se reemplaza nunca.
+
+| En el servidor | Qué es | De dónde sale |
+|---|---|---|
+| `/` | Portada | `aula/portada/` |
+| `/aula/` | Aviso de IP del ESP32 y dirección fija | `hosting/aula/` |
+| `/descargas/` | Los APK y los QR | `hosting/descargas/` y la carpeta `apk/` |
+| `/dron/` | Simulador del dron | `backend/public/` |
 
 ## Instalar o actualizar
 
-Hace falta tener acceso por SSH al servidor (pedíselo a quien lo administra). En la carpeta del proyecto:
+Con tu llave de SSH, desde Git Bash en la carpeta del proyecto. El CI no entra al servidor y no hay ninguna llave en GitHub.
 
-```bash
-bash docker/desplegar.sh usuario@servidor grupo5.40-160-138-65.sslip.io
-```
+1. Bajá `grupo5-dron.apk` y `grupo5-aula.apk` de [Releases](https://github.com/Campa002/Grupo5Dron/releases/latest) a la carpeta `apk/`. Antes del merge: los artefactos `Grupo5Dron-app-debug` y `Grupo5Aula-app-debug` del PR; cada uno trae un `app-debug.apk` que se renombra.
+2. Corré:
 
-El comando arma el paquete, lo sube, prende los contenedores y prueba que todo responda. Al final muestra una línea como esta:
-
-```
-portada 200 | aula 200 | dron 200 | api sin sesión 401 | config cerrada 403
-```
-
-Para que la portada ofrezca los APK, antes copiá los dos archivos a la carpeta `apk/` (ver el paso 1 de la Parte B).
-
-## Cómo está hecho el HTTPS (ya está activado)
-
-Se hizo una sola vez, a mano, en el proxy del servidor (Nginx Proxy Manager), igual que con control-aula:
-
-1. **Certificado gratis de Let's Encrypt**, pedido dentro del contenedor del proxy:
-   ```bash
-   docker exec proxy-app-1 certbot certonly --non-interactive --webroot -w /data/letsencrypt-acme-challenge -d grupo5.40-160-138-65.sslip.io --cert-name grupo5-sslip --key-type ecdsa
    ```
-   Para la IP: `docker exec proxy-app-1 certbot certonly --non-interactive --webroot -w /data/letsencrypt-acme-challenge --ip-address 40.160.138.65 --required-profile shortlived --cert-name grupo5-ip` y, en `proxy/letsencrypt/renewal/grupo5-ip.conf`, la línea `renew_before_expiry = 3 days` (si no, intentaría renovarlo todos los días y Let's Encrypt lo frenaría).
-2. **Configuración del sitio en el proxy:** los bloques de `docker/proxy-https.conf` del repo van adentro de `proxy/data/nginx/custom/http.conf` en el servidor. **Ese archivo tiene también el bloque de otro proyecto (control-aula): editá solo los bloques de Grupo 5, nunca lo reemplaces entero** (guardá una copia antes). Después: `docker exec proxy-app-1 nginx -t` y, si dice que está bien, `docker exec proxy-app-1 nginx -s reload`.
-   El bloque de la IP es el `default_server` del puerto 443: por la IP el navegador no manda nombre (SNI) y, sin eso, el proxy cortaría la conexión. Solo atiende pedidos a la IP; cualquier otro nombre desconocido recibe 444, como antes.
-3. **Renovación automática:** el certificado dura 90 días. Una tarea programada del servidor (`crontab -l`) lo renueva sola los lunes.
+   bash docker/desplegar.sh ubuntu@40.160.138.65 40.160.138.65
+   ```
 
-Este sitio no aparece en la pantalla de Nginx Proxy Manager, porque no se cargó desde ahí. Para sacarlo: borrar sus bloques de ese `http.conf` (no el de control-aula) y recargar el proxy. Las renovaciones están en `crontab -l` del usuario del servidor.
+Arma el paquete (`scripts/armar-paquete-servidor.py`), lo sube por **SFTP**, actualiza el contenedor y prueba cada página. Si algo falla, dice `ERROR`. Sin los dos APK no arma nada, para no dejar la página sin descargas.
 
-## Las contraseñas
+## El token del ESP32
 
-- Las contraseñas iniciales se leen en el servidor: `cat server/grupo5/CLAVES-INICIALES.txt`. No se mandan por chat ni van al repo.
-- El token del ESP32 está en `server/grupo5/.env` (`ESP32_TOKEN`). Va igual en `config.h` del ESP32, con `API_URL` = `https://40.160.138.65/api/esp32.php`.
-
-## Comandos útiles (en el servidor, dentro de `server/grupo5/`)
-
-| Para | Comando |
-| :--- | :--- |
-| Ver si está prendido | `docker compose ps` |
-| Ver los errores de PHP | `docker compose logs -f web` |
-| Reiniciar | `docker compose restart` |
-| Copia de la base | `docker exec grupo5-db sh -c 'mariadb-dump -ugrupo5 -p"$MARIADB_PASSWORD" grupo5dron_db' > copia.sql` |
-| Apagar (los datos se conservan) | `docker compose down` |
-
-# Parte B: un hosting común (cPanel)
-
-Guía para alguien que nunca subió nada. Los nombres de los menús pueden cambiar un poco según el proveedor.
-
-## Cómo queda en el servidor
+Es el `ESP32_TOKEN` que el servidor ya tiene en su `.env` (no hay que crear otro). Para verlo:
 
 ```
-(carpeta web del hosting: public_html, htdocs o www)
-  index.php    la portada, con los accesos y las descargas
-  aula/        la web del aula
-  dron/        la web del dron (con el simulador)
-  api/         lo que usan la web del aula, el APK del aula y el ESP32
-  includes/    interna (cerrada)
-  config/      interna (cerrada); acá va config.php
-  apk/         grupo5-aula.apk y grupo5-dron.apk
+ssh ubuntu@40.160.138.65 "grep ESP32_TOKEN server/grupo5/.env"
 ```
 
-Todo usa rutas relativas: funciona igual en la raíz del dominio (`https://dominio.com/`) o dentro de una carpeta (`https://dominio.com/grupo5/`).
+Copialo en `secrets.h` (`HOSTING_TOKEN`) y volvé a subir el sketch.
 
-## 1. Bajar los dos APK
+## Cómo encuentra al ESP32
 
-1. En GitHub, entrá al repo → pestaña **Actions** → la última corrida en verde.
-2. Abajo, en **Artifacts**, bajá `Grupo5Dron-app-debug` y `Grupo5Aula-app-debug` (son dos `.zip`).
-3. Descomprimilos. Adentro de cada uno hay un `app-debug.apk`.
-4. En la carpeta del proyecto, creá una carpeta `apk` y copiá los dos archivos con estos nombres exactos:
-   - `apk/grupo5-dron.apk`
-   - `apk/grupo5-aula.apk`
+| Pedido | Respuesta |
+|---|---|
+| `POST /aula/ip.php` con `token` e `ip` | Lo hace el ESP32. 200 si guardó; 403 token malo; 400 si la IP no es de una red local; 503 si falta el token en el servidor |
+| `GET /aula/ip.php` | Lo usa la app: `{"ip":"10.0.0.5","hace":42}` (segundos desde el aviso); 404 si no hay aviso de los últimos 30 minutos |
+| `GET /aula/` | Redirige a `http://IP/aula/`; si no hay aviso, "El equipo del aula no está conectado" |
 
-Si te salteás este paso, todo funciona igual pero la portada dice "El APK todavía no está subido".
+La última IP se guarda en la carpeta temporal del contenedor (el sitio es de solo lectura). Si el contenedor se crea de nuevo, se pierde hasta el próximo aviso: 10 minutos como mucho.
 
-## 2. Armar el paquete
+Solo se aceptan direcciones de red local: aunque se filtre el token, el link no puede llevar a un sitio de internet. La IP local se puede ver desde internet, pero solo sirve dentro del colegio.
 
-En la carpeta del proyecto, abrí una terminal y corré:
+**Importante:** el link lleva a la IP local, así que funciona con el celular en el WiFi del colegio. Si la red aísla a los clientes, no va a abrir: ver N13 en la [guía de pruebas](guia-pruebas-en-clase.md).
 
-```bash
-python scripts/armar-paquete-servidor.py
-```
+Para el QR de la carcasa, usá cualquier generador de QR con `https://40.160.138.65/aula/` (la página de descargas ya no lo muestra). El QR lleva la IP del servidor adentro: si cambia, hay que reimprimirlo.
 
-Te deja, en la carpeta `dist`:
+El certificado de la IP dura unos 6 días y se renueva solo con un cron del servidor. Si se vence, el ESP32 no puede avisar y la app no puede preguntar: queda la última IP, `grupo5aula.local` o IR-UNIVERSAL.
 
-- `paquete-servidor.zip`: lo que se sube.
-- `base-de-datos.sql`: la base de datos (se importa en el paso 4; **no** se sube a la carpeta web).
+## La API y la base viejas del aula
 
-El paquete no trae contraseñas, pruebas, documentación ni firmware.
+**Apagadas el 30/11/2026, sin borrar datos.** No las usaba nadie y dejaban un login abierto a internet. Actualizar no las borra ni las prende. En `~/server/grupo5/`:
 
-## 3. Subir y descomprimir
+- La API está en `aula-vieja/` (`api`, `includes`, `config`), fuera de la web.
+- El contenedor `grupo5-db` está detenido; los datos siguen en el volumen `grupo5_datos-db`.
+- `copia-aula-vieja.sql` es una copia de la base (tiene los usuarios: no la compartas).
 
-1. Entrá al panel del hosting → **Administrador de archivos** → la carpeta web (`public_html` o `htdocs`).
-2. Si hay un archivo de bienvenida del hosting (por ejemplo `index2.html` o `default.php`), borralo.
-3. **Subir** → elegí `paquete-servidor.zip`.
-4. Clic derecho sobre el zip → **Extraer**. Después borrá el zip.
+Para volver: `docker start grupo5-db` y `mv aula-vieja/* sitio/`. **No uses** `docker compose down -v`, `docker volume rm` ni `docker volume prune`: borran los datos. Dejá el `.env`: tiene el token del ESP32.
 
-Si el hosting no deja extraer, descomprimí el zip en tu PC y subí las carpetas con un programa de FTP (FileZilla), con los datos de FTP que da el panel.
+## La firma de los APK
 
-## 4. Crear la base de datos
+El secreto de GitHub `DEBUG_KEYSTORE_BASE64` es la firma fija. Sin ella, cada APK sale con otra firma y hay que **desinstalar** el anterior para actualizar, con lo que se pierde lo guardado. No hace falta ningún otro secreto.
 
-1. Panel → **Bases de datos MySQL**:
-   - creá una base;
-   - creá un usuario con una contraseña larga;
-   - agregá el usuario a la base con **todos los privilegios**.
-   Anotá los cuatro datos: servidor, nombre de la base, usuario y contraseña (el hosting suele agregarles un prefijo).
-2. Panel → **phpMyAdmin** → elegí la base → **Importar** → `dist/base-de-datos.sql` → **Continuar**.
-3. Tienen que aparecer las tablas (`usuarios`, `dispositivos`, `botones`, `codigos_ir`, `cola_comandos`, `historial`, `estado_esp32`, `configuracion`…).
+## Antes de dejarlo en el aula
 
-## 5. Crear `config.php`
+- Contraseñas nuevas en `secrets.h` (la vieja de IR-UNIVERSAL quedó pública en el historial del repo).
+- Servidor actualizado con `docker/desplegar.sh` y el token copiado en `secrets.h`.
 
-En el Administrador de archivos, entrá a `config/`, copiá `config.example.php` con el nombre `config.php` y editalo:
+## La versión anterior con servidor
 
-| Clave | Qué poner |
-| :--- | :--- |
-| `db.host` | el servidor del paso 4 (`localhost` casi siempre) |
-| `db.nombre`, `db.usuario`, `db.password` | los del paso 4 |
-| `seguridad.jwt_secreto` | una clave larga inventada, de 64 letras y números al azar |
-| `seguridad.esp32_token` | otra clave larga al azar: la misma que `ESP32_TOKEN` en `config.h` del ESP32 |
-| `seguridad.cors_origenes` | `['https://tu-dominio.com', 'https://localhost']` (`https://localhost` es el APK: no lo saques) |
-| `app.debug` | `false` |
-
-Este archivo tiene contraseñas: **nunca** va al repo ni se manda por chat.
-
-## 6. Activar HTTPS
-
-En el panel, buscá **SSL/TLS**, **Let's Encrypt** o **AutoSSL** y activá el certificado gratis para el dominio. Puede tardar unos minutos. La portada ya manda sola de `http` a `https`.
-
-## 7. Probar
-
-| Abrir | Tiene que pasar |
-| :--- | :--- |
-| `https://tu-dominio.com/` | La portada, con el candado. |
-| "Abrir web del aula" | El ingreso. Entrá con `admin@grupo5dron.local` y la contraseña `password`: te obliga a cambiarla. |
-| "Abrir web del dron (simulador)" | La cabina con el aviso de versión web. Despegar funciona con el simulador. |
-| Los dos botones de descarga | Bajan los APK. |
-| `https://tu-dominio.com/config/config.php` | "Prohibido" (403). Si muestra algo, avisá antes de seguir. |
-| `https://tu-dominio.com/api/esp32.php?action=estado` | Un error de "no autorizado": eso confirma que la API anda. |
-
-Cambiá la contraseña de **todas** las cuentas iniciales (admin, docente y usuarios) el mismo día: `password` es pública. Las que no se usen, desactivalas desde Administración.
-
-## 8. Conectar el APK del aula y el ESP32
-
-- **Web del aula y web del dron:** no hay que hacer nada.
-- **APK del aula:** la dirección del servidor va fija adentro del APK.
-  1. En `backend/public-aula/js/config-aula.js` poné la dirección de la API, con `https` y sin barra al final:
-     ```js
-     const SERVIDOR_AULA = 'https://tu-dominio.com/api';
-     ```
-  2. Subí el cambio a GitHub. El CI arma el APK nuevo.
-  3. Repetí los pasos 1 a 3 de esta guía para que la portada ofrezca ese APK.
-  4. Instalalo: entra directo al ingreso, sin pedir ninguna dirección.
-- **ESP32:** en `config.h`, `API_URL` = `https://tu-dominio.com/api/esp32.php` y `ESP32_TOKEN` igual al de `config.php`.
-- **APK del dron:** no usa el servidor.
-
-## 9. Actualizar más adelante
-
-Repetí los pasos 1, 2 y 3. Al extraer, aceptá reemplazar los archivos. `config.php` no se pisa porque el paquete no lo trae.
-
-## Si algo no anda
-
-| Problema | Revisar |
-| :--- | :--- |
-| Error 500 en la API | Los datos de la base en `config.php`; que el hosting use PHP 8 ("Seleccionar versión de PHP"). |
-| El APK dice "Falta configurar el servidor del aula" | Falta el paso 8, o se instaló un APK viejo. |
-| El APK no se conecta | Que `SERVIDOR_AULA` empiece con `https` y que `https://localhost` esté en `cors_origenes`. |
-| "Equipo del aula sin conexión" | `API_URL` y `ESP32_TOKEN` del ESP32; que tenga WiFi con internet; que el hosting no bloquee al ESP32 (algunos gratis lo hacen). |
-| El ingreso falla siempre | Que se haya importado la base; que la cuenta no esté bloqueada (5 intentos: esperar 15 minutos). |
-| El celular no deja instalar el APK | Activar "Instalar apps desconocidas" para el navegador. Si se queja de la firma, desinstalar la versión anterior. |
+La versión con servidor (PHP, MySQL y login) quedó guardada en `posibles-implementaciones/aula-version-servidor/`, con su guía de despliegue. `docker/` y `armar-paquete-servidor.py` volvieron a la raíz, adaptados; los de antes están en el historial de git (commit `944042b`).

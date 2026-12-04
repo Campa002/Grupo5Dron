@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Grupo 5 - Descargas</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+<p class="etiqueta">EEST N&deg; 1 Vicente L&oacute;pez &middot; Grupo 5</p>
+<h1>Descargar las apps para Android</h1>
+<p class="suave">Abr&iacute; el archivo que se descarga. Si Android pregunta, permit&iacute; instalar apps de esa fuente (&ldquo;or&iacute;genes desconocidos&rdquo;).</p>
+<div class="grilla">
+  <section class="tarjeta">
+    <h2>Dron</h2>
+    <p class="suave">Maneja el Tello, muestra su c&aacute;mara y sigue personas y objetos. Se conecta al WiFi del dron (TELLO-...).</p>
+    <a class="boton principal" href="grupo5-dron.apk" download>Descargar app del dron</a>
+    <div class="qr" data-qr="grupo5-dron.apk" role="img" aria-label="C&oacute;digo QR para descargar la app del dron"></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Aula</h2>
+    <p class="suave">Luces, proyector, aire y otros equipos. Con el WiFi del colegio o la red IR-UNIVERSAL.</p>
+    <a class="boton principal" href="grupo5-aula.apk" download>Descargar app del aula</a>
+    <div class="qr" data-qr="grupo5-aula.apk" role="img" aria-label="C&oacute;digo QR para descargar la app del aula"></div>
+  </section>
+</div>
+</main>
+<script src="qrcode.js"></script>
+<script>
+// Los QR se arman con la dirección de esta misma página: sirven en cualquier hosting
+for (const caja of document.querySelectorAll('[data-qr]')) {
+  const qr = qrcode(0, 'M');
+  qr.addData(new URL(caja.dataset.qr, location.href).href);
+  qr.make();
+  caja.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+}
+</script>
+</body>
+</html>
