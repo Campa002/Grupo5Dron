@@ -720,7 +720,8 @@ const Dron = (() => {
             if (!_controlReal) _soltarMandos(); // empieza a mover el dron: ningún botón ni joystick queda apretado
             _controlReal = true;
             _seguimiento.controlReal = true;
-            const ejes = DronSeguimiento.comandoControlReal(cmd, info.estado);
+            // Con un celular lento (de 3 a 4 detecciones por segundo) los límites se achican: info.velocidad < 1
+            const ejes = DronSeguimiento.comandoControlReal(cmd, info.estado, DronSeguimiento.LIMITES_CONTROL_REAL, info.velocidad ?? 1);
             a.actualizarEjes(ejes);
             textoComando = `Mandando al dron: ${DronSeguimiento.textoRc(ejes)}`;
             const sigue = info.estado === 'siguiendo' || info.estado === 'perdiendo';
@@ -773,7 +774,10 @@ const Dron = (() => {
         if (typeof a?.registroTexto !== 'function') { App.mostrarToast('El simulador no tiene registro de comandos.', 'info'); return; }
         const v = _video;
         const lineaVideo = v ? `Video: ${v.frameCount} cuadros, ${v.cuadrosClave} cuadros clave, ${v.perdidas} pérdidas, ${v.errores} errores` : 'Video: sin decodificador';
-        const ok = typeof DronSeguimiento !== 'undefined' && await DronSeguimiento.copiarTexto(`${lineaVideo}\n${a.registroTexto()}`);
+        const diag = DronAdaptadores.textoDiagnostico(await DronAdaptadores.DronNativo.diagnostico()).join('\n');
+        const conexion = a.ultimaCausa ? `Última falla de conexión: ${a.ultimaCausa}\n` : '';
+        const ok = typeof DronSeguimiento !== 'undefined'
+            && await DronSeguimiento.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`);
         App.mostrarToast(ok ? `Registro copiado (${a.registro.length} líneas).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
     }
 

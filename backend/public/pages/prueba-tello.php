@@ -13,16 +13,19 @@
         <p class="small text-body-secondary">Tocá "Probar conexión": la app revisa, una por una, las cosas que hacen falta para volar.</p>
         <ol class="list-group list-group-numbered mb-3">
             <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
-                <span class="ms-2 me-auto paso-prueba__nombre">App y WiFi del Tello</span><span class="small text-body-secondary text-end ms-3" id="paso-app">Sin probar</span>
+                <span class="ms-2 me-auto paso-prueba__nombre">App y plugin del dron</span><span class="small text-body-secondary text-end ms-3" id="paso-app">Sin probar</span>
             </li>
             <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
-                <span class="ms-2 me-auto paso-prueba__nombre">Respuesta del dron</span><span class="small text-body-secondary text-end ms-3" id="paso-command">Sin probar</span>
+                <span class="ms-2 me-auto paso-prueba__nombre">Red WiFi del Tello</span><span class="small text-body-secondary text-end ms-3" id="paso-red">Sin probar</span>
+            </li>
+            <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
+                <span class="ms-2 me-auto paso-prueba__nombre">Respuesta a "command"</span><span class="small text-body-secondary text-end ms-3" id="paso-command">Sin probar</span>
             </li>
             <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
                 <span class="ms-2 me-auto paso-prueba__nombre">Batería</span><span class="small text-body-secondary text-end ms-3" id="paso-bateria">Sin probar</span>
             </li>
             <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
-                <span class="ms-2 me-auto paso-prueba__nombre">Datos del dron</span><span class="small text-body-secondary text-end ms-3" id="paso-telemetria">Sin probar</span>
+                <span class="ms-2 me-auto paso-prueba__nombre">Datos del dron (telemetría)</span><span class="small text-body-secondary text-end ms-3" id="paso-telemetria">Sin probar</span>
             </li>
             <li class="list-group-item d-flex justify-content-between align-items-start paso-prueba">
                 <span class="ms-2 me-auto paso-prueba__nombre">Video</span><span class="small text-body-secondary text-end ms-3" id="paso-video">Sin probar</span>
@@ -36,7 +39,7 @@
             <button id="btn-probar-todo" class="btn btn-primary flex-fill">Probar conexión</button>
             <button id="btn-copiar-diagnostico" class="btn btn-outline-secondary flex-fill">Copiar informe</button>
         </div>
-        <p class="small text-body-secondary mt-2 mb-1">"Copiar informe" copia el resultado para mandarlo si algo falla.</p>
+        <p class="small text-body-secondary mt-2 mb-1">"Copiar informe" copia el resultado, lo que vio el plugin y el último error, para mandarlo si algo falla.</p>
         <p class="small text-body-secondary mb-0"><span id="tello-entorno-badge">Detectando...</span></p>
     </section>
 
