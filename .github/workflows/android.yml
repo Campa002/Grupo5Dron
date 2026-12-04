@@ -61,8 +61,21 @@ jobs:
           python3 scripts/check_js.py
           python3 scripts/check_refs.py
 
-      - name: Pruebas automáticas del seguimiento, el control real, la inclinación, Mis objetos, los botones, el historial y la pantalla completa (node --test)
-        run: node --test tests/seguimiento.test.js tests/rac.test.js tests/control-real.test.js tests/inclinacion.test.js tests/objetos.test.js tests/botones.test.js tests/historial.test.js tests/pantalla-completa.test.js
+      - name: Pruebas automáticas del dron (seguimiento, controlador, inclinación, botones, Tello simulado y demás; node --test)
+        run: node --test tests/*.test.js
+
+      # El socket único de comandos del plugin (TelloUdp.java) es Java puro: se prueba contra un Tello falso,
+      # sin Android ni dron (puerto 8889 ocupado, reabrir, timeouts, respuestas en orden).
+      - name: Configurar Java JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Pruebas del plugin (TelloUdp con un Tello falso)
+        run: |
+          javac -d build/java capacitor/android_plugin/TelloUdp.java tests/java/TelloUdpPrueba.java
+          java -Dstdout.encoding=UTF-8 -cp build/java TelloUdpPrueba
 
   build-apk:
     name: Compilar APK Debug del dron
@@ -103,9 +116,10 @@ jobs:
       - name: 8. Copiar plugin Java y registrar en MainActivity
         working-directory: capacitor
         run: |
-          # 8.1 Copiar plugin Java (sin Kotlin)
+          # 8.1 Copiar el plugin Java (sin Kotlin): DronNativePlugin.java y TelloUdp.java (el socket de comandos)
           mkdir -p android/app/src/main/java/ar/edu/eest1vl/grupo5dron/plugins
-          cp android_plugin/DronNativePlugin.java android/app/src/main/java/ar/edu/eest1vl/grupo5dron/plugins/DronNativePlugin.java
+          cp android_plugin/*.java android/app/src/main/java/ar/edu/eest1vl/grupo5dron/plugins/
+          ls -l android/app/src/main/java/ar/edu/eest1vl/grupo5dron/plugins/
 
           # 8.2 Registrar plugin en MainActivity.java antes de super.onCreate
           MAIN_ACTIVITY="android/app/src/main/java/ar/edu/eest1vl/grupo5dron/MainActivity.java"
