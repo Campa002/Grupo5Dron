@@ -76,7 +76,8 @@ test('persona que se aleja: avanza; que se acerca: retrocede', () => {
     const lejos = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, 0.2, t / 3000))]);
     assert.ok(ultimo(lejos).comando.fb > 0, 'avanza');
     assert.ok(ultimo(lejos).comando.fb <= A.velMaxAvance + EPS, 'avance acotado');
-    const cerca = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, 0.75, t / 3000))]);
+    // Se acerca: el recuadro crece 15 puntos más que el ideal (sin cortarse arriba ni abajo)
+    const cerca = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, Math.min(0.94, A.alturaObjetivo + 0.15), t / 3000))]);
     assert.ok(ultimo(cerca).comando.fb < 0, 'retrocede');
 });
 
