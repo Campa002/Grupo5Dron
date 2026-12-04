@@ -1,6 +1,6 @@
 /**
  * Pruebas del seguimiento en vuelo: límites bajos, nunca roll, zona muerta, "objetivo perdido = quieto"
- * (rc 0 0 0 0) y la decisión de cada paso (en el piso no manda; si deja de poder, se detiene). Sin navegador ni dron.
+ * (rc 0 0 0 0), nunca retrocede, y la decisión de cada paso (en el piso no manda; si deja de poder, se detiene). Sin navegador ni dron.
  *
  * Ejecutar: node --test tests/
  */
@@ -30,8 +30,9 @@ test('límites conservadores en una constante: 20 de giro, 15 de altura y de ava
 test('el comando nunca pasa los límites y el roll siempre es 0', () => {
     const r = real({ yaw: 0.9, ud: -0.8, fb: 0.5 }, 'siguiendo');
     assert.deepEqual(r, { lr: 0, fb: 0.15, ud: -0.15, yaw: 0.20 });
+    // Un avance negativo (retroceso) nunca sale: el seguimiento no retrocede solo
     const r2 = real({ yaw: -0.9, ud: 0.8, fb: -0.5, lr: 0.7 }, 'siguiendo');
-    assert.deepEqual(r2, { lr: 0, fb: -0.15, ud: 0.15, yaw: -0.20 });
+    assert.deepEqual(r2, { lr: 0, fb: 0, ud: 0.15, yaw: -0.20 });
 });
 
 test('zona muerta: valores chicos se mandan como 0 (para que no tiemble)', () => {

@@ -297,7 +297,7 @@ Espacio libre, protectores, alguien con el dedo en EMERGENCIA.
 
 ## F. Seguimiento en vuelo
 
-Una persona se pone de frente a 2 o 3 m del dron. Otra con el dedo en EMERGENCIA. Acá el dron **sí se mueve solo**, despacio.
+Una persona se pone de frente al dron (puede estar cerca o lejos: el dron no necesita que esté a varios metros para empezar a seguirla). Otra con el dedo en EMERGENCIA. Acá el dron **sí se mueve solo**, despacio.
 
 Para que lo mueva tienen que cumplirse todas estas condiciones: altura entre 80 y 250 cm, batería de 30 % o más, que lleguen datos del dron, que el celular analice la imagen con la placa de video y que haga 4 detecciones por segundo o más.
 
@@ -307,7 +307,8 @@ Para que lo mueva tienen que cumplirse todas estas condiciones: altura entre 80 
 - **Hacer después:** subí a la altura de la cara (con Subir, unos 120 cm) y recién ahí tocá **Seguir persona** (fila de arriba). La persona camina despacio de costado, 1 m para cada lado, y da un paso hacia adelante y otro hacia atrás.
 - **Debería:**
   - "Confirmando: Persona (n/8)" y después "Siguiendo: Persona" (necesita 8 detecciones seguidas de 75 % o más);
-  - el dron gira despacio para mirar a la persona (giro hasta 20 de 100), sube o baja un poco y avanza o retrocede despacio (hasta 15) para mantener la distancia (~3 m); **nunca se mueve de costado**;
+  - el dron gira despacio para mirar a la persona (giro hasta 20 de 100) y sube o baja un poco; si la persona está lejos, avanza despacio (hasta 15) hasta unos 2 m (1,7 m si se ve la cara); si está a esa distancia o más cerca, **se queda en el lugar** (sigue girando y subiendo o bajando para mirarla); **nunca retrocede solo ni se mueve de costado**;
+  - si la persona se acerca, el dron no se aleja solo: alejate vos o tocá **Detener seguimiento**;
   - con el modo técnico, el comando "rc 0 X Y Z" a la vista (el primer número, el de costado, siempre 0).
 - **Si no lo mueve:** el cartel dice "Todavía no sigue: …" con el motivo (por ejemplo, altura menor a 80 cm, batería menor a 30 %, la imagen se analiza muy lento). Anotalo. Si era la altura, subí con Subir: cuando se cumple, empieza solo.
 - **Si deja de cumplirse algo mientras lo movía:** frena, avisa "El seguimiento se detuvo: …" con el motivo, y hay que volver a tocar Seguir persona.

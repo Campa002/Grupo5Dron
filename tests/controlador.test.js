@@ -1,6 +1,6 @@
 /**
  * Controlador del seguimiento con el dron real (puro, sin navegador ni dron):
- * a dónde gira, si avanza o retrocede, el tamaño ideal de cada objeto, la seguridad cuando está muy cerca,
+ * a dónde gira, que avanza si está lejos y nunca retrocede solo, el tamaño ideal de cada objeto, la seguridad cuando está muy cerca,
  * los límites del control real, el orden de los ejes en el rc y la velocidad con un celular lento.
  *
  * Ejecutar: node --test tests/controlador.test.js
@@ -41,9 +41,13 @@ test('recuadro chico y centrado → avanza (fb > 0), sin girar ni subir', () => 
     assert.ok(cmd(cara(0.5, 0.5, 0.05)).fb > 0, 'con la cara chica también avanza');
 });
 
-test('recuadro grande → retrocede (fb < 0)', () => {
-    assert.ok(cmd(cuerpo(0.5, 0.5, 0.84)).fb < 0);
-    assert.ok(cmd(cara(0.5, 0.5, 0.2)).fb < 0);
+test('recuadro más grande que el ideal (más cerca) → queda en el lugar (fb = 0), nunca retrocede', () => {
+    assert.equal(cmd(cuerpo(0.5, 0.5, 0.84)).fb, 0);
+    assert.equal(cmd(cara(0.5, 0.5, 0.2)).fb, 0);
+    // Pero sigue girando y subiendo/bajando para mantenerlo centrado
+    const c = cmd(cara(0.8, 0.3, 0.2));
+    assert.equal(c.fb, 0);
+    assert.ok(c.yaw > 0 && c.ud > 0, `yaw ${c.yaw}, ud ${c.ud}`);
 });
 
 test('a la distancia ideal no avanza ni retrocede', () => {
@@ -69,19 +73,19 @@ test('objetivo perdido (o buscando, o confirmando) → todo en 0 (rc 0 0 0 0)', 
     assert.equal(Seguimiento.textoRc(Seguimiento.comandoControlReal(fuerte, 'perdido')), 'rc 0 0 0 0');
 });
 
-test('muy cerca (el recuadro ocupa casi toda la imagen) → retrocede, nunca avanza', () => {
-    const c = cmd(cuerpo(0.5, 0.5, 0.9));
-    assert.ok(c.fb <= -A.velMaxAvance / 2 + 1e-9, `fb ${c.fb}`);
-    const ancho = cmd({ ...objeto('chair', 0.5, 0.5, 0.5), w: 0.9 });
-    assert.ok(ancho.fb < 0, 'un recuadro muy ancho también es estar cerca');
+test('muy cerca (el recuadro ocupa casi toda la imagen) → ni avanza ni retrocede (fb = 0)', () => {
+    assert.equal(cmd(cuerpo(0.5, 0.5, 0.9)).fb, 0);
+    // Un recuadro muy ancho también es estar cerca, aunque por el alto pareciera lejos: no avanza
+    const ancho = { ...objeto('chair', 0.5, 0.5, 0.3), w: 0.9 };
+    assert.ok(ancho.h < Seguimiento.alturaIdealObjeto('chair', A), 'por el alto avanzaría');
+    assert.equal(cmd(ancho).fb, 0);
 });
 
 test('recuadro cortado abajo (las piernas fuera) aunque se vea chico → no avanza', () => {
     // Persona cerca: se ve de la cintura para arriba y el recuadro toca el borde de abajo
-    const c = cmd({ ...cuerpo(0.5, 0.75, 0.5) });
-    assert.ok(c.fb <= 0, `fb ${c.fb}`);
-    // La cara cortada arriba (el dron está muy bajo y cerca) tampoco hace avanzar
-    assert.ok(cmd(cara(0.5, 0.04, 0.08)).fb <= 0);
+    assert.equal(cmd({ ...cuerpo(0.5, 0.75, 0.5) }).fb, 0);
+    // La cara cortada arriba (el dron está muy bajo y cerca) tampoco hace avanzar (ni retroceder)
+    assert.equal(cmd(cara(0.5, 0.04, 0.08)).fb, 0);
 });
 
 test('objetos: el tamaño ideal depende del objeto (una botella chica, una silla grande)', () => {
@@ -92,11 +96,85 @@ test('objetos: el tamaño ideal depende del objeto (una botella chica, una silla
     assert.ok(silla > 0.45 && silla <= 0.6, `silla ${silla}`);
     assert.equal(taza, 0.08, 'los muy chicos tienen un mínimo: no se acerca de más');
     assert.equal(Seguimiento.alturaIdealObjeto('auto-desconocido', A) > 0, true);
-    // Botella chica en la imagen → avanza; botella grande → retrocede
+    // Botella chica en la imagen → avanza; botella grande (más cerca que el ideal) → queda en el lugar
     assert.ok(cmd(objeto('bottle', 0.5, 0.5, 0.06)).fb > 0);
-    assert.ok(cmd(objeto('bottle', 0.5, 0.5, 0.35)).fb < 0);
+    assert.equal(cmd(objeto('bottle', 0.5, 0.5, 0.35)).fb, 0);
     // Una botella a su tamaño ideal no se mueve (con el ideal del cuerpo se habría acercado de más)
     assert.equal(cmd(objeto('bottle', 0.5, 0.5, botella)).fb, 0);
+});
+
+test('nunca retrocede: recuadros de 0,02 a 1 de cara, cuerpo y objeto, en cualquier lugar y con ajustes guardados raros', () => {
+    // Ajustes "raros" que podrían haber quedado guardados en un teléfono (incluidos los extremos de RANGOS)
+    const variantes = [
+        A,
+        { ...A, alturaObjetivo: 0.15, alturaObjetivoCara: 0.03, distanciaObjetoM: 4 },
+        { ...A, alturaObjetivo: 0.9, alturaObjetivoCara: 0.4, distanciaObjetoM: 1 },
+        { ...A, alturaObjetivo: 0.55, alturaObjetivoCara: 0.075, gananciaDistancia: 2, velMaxAvance: 0.5, zonaMuertaTamano: 0 },
+        { ...A, alturaMaxSegura: 2, margenBorde: 0 },  // sin la "seguridad" de muy cerca ni la de cortado
+    ];
+    const formas = [
+        h => cara(0.5, 0.5, h), h => cuerpo(0.5, 0.5, h), h => objeto('bottle', 0.5, 0.5, h), h => objeto('chair', 0.5, 0.5, h),
+        h => objeto('cosa-desconocida', 0.5, 0.5, h), h => cuerpo(0.2, 0.3, h), h => cara(0.9, 0.8, h), h => ({ cx: 0.5, cy: 0.5, h, w: h }),
+    ];
+    let avanzo = 0;
+    let quieto = 0;
+    for (const a of variantes) {
+        for (const forma of formas) {
+            for (let h = 0.02; h <= 1.0001; h += 0.01) {
+                const ob = forma(Math.min(h, 1));
+                const c = C.comandoDeseado(ob, a);
+                assert.ok(c.fb >= 0 && Object.is(c.fb, -0) === false, `fb ${c.fb} con h ${ob.h.toFixed(2)} (${ob.tipo || 'sin tipo'})`);
+                assert.ok(c.fb <= a.velMaxAvance + 1e-9);
+                const r = real(c);
+                assert.ok(r.fb >= 0, `rc fb ${r.fb}`);
+                // Más grande que el ideal (más cerca) → quieto en el avance
+                if (ob.h >= C.alturaIdeal(ob, a)) assert.equal(c.fb, 0, `h ${ob.h.toFixed(2)} ≥ ideal ${C.alturaIdeal(ob, a).toFixed(2)}`);
+                if (c.fb > 0) avanzo++; else quieto++;
+            }
+        }
+    }
+    assert.ok(avanzo > 0 && quieto > 0, 'lejos avanza, cerca queda quieto');
+});
+
+test('nunca retrocede con ajustes guardados en el teléfono (localStorage), aunque sean viejos o raros', () => {
+    const guardado = {};
+    global.localStorage = { getItem: k => guardado[k] ?? null, setItem: (k, v) => { guardado[k] = v; }, removeItem: k => { delete guardado[k]; } };
+    try {
+        for (const raros of [{ alturaObjetivo: 0.15 }, { alturaObjetivo: 0.55, alturaObjetivoCara: 0.075 }, { alturaObjetivoCara: 0.4, gananciaDistancia: 2 }]) {
+            Seguimiento.guardarAjustes(raros);
+            const a = Seguimiento.ajustesActuales();
+            for (let h = 0.02; h <= 1.0001; h += 0.02) {
+                for (const ob of [cara(0.5, 0.5, h), cuerpo(0.5, 0.5, h), objeto('cup', 0.5, 0.5, h)]) {
+                    assert.ok(C.comandoDeseado(ob, a).fb >= 0, `${JSON.stringify(raros)} h ${h.toFixed(2)}`);
+                }
+            }
+        }
+        // Con alturaObjetivo 0,15 (lo más chico permitido) una persona a 0,3 del alto queda quieta, no retrocede
+        Seguimiento.guardarAjustes({ alturaObjetivo: 0.15 });
+        assert.equal(C.comandoDeseado(cuerpo(0.5, 0.5, 0.3), Seguimiento.ajustesActuales()).fb, 0);
+    } finally {
+        delete global.localStorage;
+    }
+});
+
+test('el control real tampoco deja salir un retroceso (por si algo lo calculara mal)', () => {
+    assert.equal(real({ yaw: 0, ud: 0, fb: -0.9 }).fb, 0);
+    assert.equal(Seguimiento.textoRc(real({ yaw: 0.1, ud: 0, fb: -0.5 })), 'rc 0 0 0 10');
+});
+
+test('seguidor completo: una persona que se acerca hasta tapar la imagen nunca hace retroceder al dron', () => {
+    const seg = new Seguimiento.Seguidor(A);
+    let t = 0;
+    for (let i = 0; i < 120; i++) {
+        const h = Math.min(1, 0.2 + i * 0.01);
+        seg.procesarDeteccion([{ clase: 'person', score: 0.95, x: 0.5 - h * 0.2, y: Math.max(0, 0.5 - h / 2), w: h * 0.4, h }], (t += 125));
+        for (let k = 0; k < 2; k++) {
+            const { comando } = seg.tickControl((t += 33));
+            assert.ok(comando.fb >= 0, `fb ${comando.fb} con h ${h.toFixed(2)}`);
+        }
+    }
+    assert.equal(seg.estado, 'siguiendo');
+    assert.equal(seg.comando.fb, 0, 'tapando la imagen queda en el lugar');
 });
 
 test('límites del control real: nunca de costado, giro hasta 20, altura y avance hasta 15', () => {

@@ -72,13 +72,14 @@ test('persona a la izquierda: gira a la izquierda', () => {
     assert.ok(ultimo(reg).comando.yaw < 0);
 });
 
-test('persona que se aleja: avanza; que se acerca: retrocede', () => {
+test('persona que se aleja: avanza; que se acerca: queda en el lugar (nunca retrocede)', () => {
     const lejos = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, 0.2, t / 3000))]);
     assert.ok(ultimo(lejos).comando.fb > 0, 'avanza');
     assert.ok(ultimo(lejos).comando.fb <= A.velMaxAvance + EPS, 'avance acotado');
     // Se acerca: el recuadro crece 15 puntos más que el ideal (sin cortarse arriba ni abajo)
     const cerca = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, Math.min(0.94, A.alturaObjetivo + 0.15), t / 3000))]);
-    assert.ok(ultimo(cerca).comando.fb < 0, 'retrocede');
+    assert.ok(cerca.every(r => r.comando.fb >= 0), 'nunca retrocede');
+    assert.equal(ultimo(cerca).comando.fb, 0, 'queda en el lugar');
 });
 
 test('persona arriba del centro: sube; recuadro cortado arriba: no sube ni baja', () => {
@@ -384,7 +385,8 @@ test('reglas de RAC editables, con los valores acordados (75 %, 8 detecciones, 3
 test('cartel de la cámara del celular en palabras: qué haría el dron', () => {
     assert.equal(Seguimiento.describirComando({ yaw: 0, ud: 0, fb: 0 }), 'se quedaría quieto');
     assert.equal(Seguimiento.describirComando({ yaw: 0.2, ud: 0, fb: 0.1 }), 'avanzaría, giraría a la derecha');
-    assert.equal(Seguimiento.describirComando({ yaw: -0.2, ud: -0.1, fb: -0.1 }), 'retrocedería, giraría a la izquierda, bajaría');
+    // El seguimiento nunca retrocede: un fb negativo (no debería llegar) no se describe como retroceso
+    assert.equal(Seguimiento.describirComando({ yaw: -0.2, ud: -0.1, fb: -0.1 }), 'giraría a la izquierda, bajaría');
 });
 
 test('estado corto para la etiqueta sobre la imagen', () => {

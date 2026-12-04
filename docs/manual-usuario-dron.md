@@ -78,7 +78,9 @@ Solo marca el objetivo en el video (recuadro y etiqueta con el nombre y el %). N
 ### En vuelo
 
 - Primero confirma el objetivo: necesita 8 detecciones seguidas de 75 % o más.
-- Después lo sigue despacio: gira hasta 20 de 100, sube/baja y avanza/retrocede hasta 15; nunca se mueve de costado.
+- Después lo sigue despacio: gira hasta 20 de 100 y sube/baja hasta 15 para mantenerlo en el centro. Si está lejos, avanza despacio (hasta 15) hasta unos 2 m de una persona (1,7 m si se ve la cara) o 1,5 m de un objeto; si está a esa distancia o más cerca, se queda en el lugar. Nunca retrocede solo y nunca se mueve de costado.
+- Si la persona se acerca, el dron no se aleja solo: alejate vos o tocá **Detener seguimiento**.
+- Puede empezar a seguir desde cualquier distancia: no hace falta estar a varios metros.
 - Si pierde el objetivo (3 de las últimas 5 detecciones), el dron queda quieto y avisa "Objetivo perdido: el dron queda quieto". Si reaparece cerca en 5 s, lo retoma.
 - Tocar **Seguir** en el aire es la orden para que el dron se mueva: no hay otra confirmación.
 
