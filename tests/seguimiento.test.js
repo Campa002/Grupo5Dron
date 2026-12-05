@@ -211,7 +211,7 @@ test('detección atrasada (inferencia trabada): el comando decae aunque el objet
 
 test('condiciones para seguir en vuelo', () => {
     const ok = { enVuelo: true, alturaCm: 120, bateria: 80, telemetriaOk: true, backend: 'webgl', fps: 8 };
-    assert.deepEqual(Seguimiento.condicionesControlReal(ok, A), { ok: true, motivos: [] });
+    assert.deepEqual(Seguimiento.condicionesControlReal(ok, A), { ok: true, motivos: [], lento: false });
     const casos = [
         [{ enVuelo: false }, 'no está en vuelo'],
         [{ alturaCm: 50 }, 'altura menor'],
@@ -222,11 +222,15 @@ test('condiciones para seguir en vuelo', () => {
         [{ telemetriaOk: false }, 'datos del dron'],
         [{ backend: 'cpu' }, 'analizar la imagen rápido'],
         [{ fps: 2 }, 'muy lento'],
+        [{ calentando: true }, 'preparando el análisis'],
     ];
     for (const [cambio, texto] of casos) {
         const r = Seguimiento.condicionesControlReal({ ...ok, ...cambio }, A);
         assert.equal(r.ok, false, JSON.stringify(cambio));
         assert.ok(r.motivos.some(m => m.includes(texto)), `${JSON.stringify(cambio)} → ${r.motivos}`);
+        // "lento" solo cuando falta velocidad de análisis (la cabina muestra "Analizando…")
+        const deVelocidad = 'backend' in cambio || 'fps' in cambio || 'calentando' in cambio;
+        assert.equal(r.lento, deVelocidad, JSON.stringify(cambio));
     }
 });
 

@@ -108,38 +108,53 @@ const App = (() => {
      * @param {string} tipo 'exito' | 'error' | 'advertencia' | 'info'
      * @param {number} duracion Milisegundos visible (por defecto 3500ms)
      */
+    // Avisos: uno solo a la vez y sin repetir el mismo mensaje (la regla está en avisos.js, con pruebas)
+    const _avisos = new Avisos.ColaAvisos();
+    let _toastEl = null;
+    let _toastTimer = null;
+
     function mostrarToast(mensaje, tipo = 'info', duracion = 3500) {
+        const r = _avisos.pedir({ texto: String(mensaje), tipo, duracion }, Date.now());
+        if (r.accion === 'extender') _programarFinToast(r.aviso.duracion);
+        else if (r.accion === 'mostrar') _dibujarToast(r.aviso);
+    }
+
+    function _dibujarToast(aviso) {
         const contenedor = document.getElementById('toast-contenedor');
         if (!contenedor) return;
-
         const iconos = {
             exito: 'check',
             error: 'cruz',
             advertencia: 'alerta',
             info: 'info',
         };
-
+        _toastEl?.remove(); // el anterior se va enseguida: nunca hay dos
         // Texto plano (textContent): un mensaje que venga del servidor no puede inyectar HTML
         const toast = document.createElement('div');
-        toast.className = `toast show toast--${tipo}`;
+        toast.className = `toast show toast--${aviso.tipo}`;
+        toast.setAttribute('role', aviso.tipo === 'error' ? 'alert' : 'status');
         const icono = document.createElement('i');
-        icono.className = `bi ${ICONOS[iconos[tipo]] || ICONOS.info}`;
+        icono.className = `bi ${ICONOS[iconos[aviso.tipo]] || ICONOS.info}`;
         icono.setAttribute('aria-hidden', 'true');
         const texto = document.createElement('span');
         texto.className = 'toast__texto';
-        texto.textContent = mensaje;
+        texto.textContent = aviso.texto;
         toast.append(icono, texto);
-
         contenedor.appendChild(toast);
+        _toastEl = toast;
+        _programarFinToast(aviso.duracion);
+    }
 
-        // Auto eliminar tras la duración con animación
-        setTimeout(() => {
-            toast.classList.add('saliendo');
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 300);
+    /** Al vencer, se va con una animación y, si había uno esperando, aparece ese. */
+    function _programarFinToast(duracion) {
+        clearTimeout(_toastTimer);
+        _toastTimer = setTimeout(() => {
+            const toast = _toastEl;
+            _toastEl = null;
+            toast?.classList.add('saliendo');
+            setTimeout(() => toast?.remove(), 300);
+            const siguiente = _avisos.terminar(Date.now());
+            if (siguiente) _dibujarToast(siguiente);
         }, duracion);
     }
 

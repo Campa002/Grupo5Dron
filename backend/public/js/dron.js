@@ -15,9 +15,10 @@
  *  - Giroscopio y seguimiento DESACTIVADOS al iniciar; al apagar el giroscopio, sus ejes vuelven a cero.
  *  - Seguimiento: en el piso solo marca el objetivo (no manda nada). En vuelo, "Seguir persona" o "Seguir objeto"
  *    mueven el dron con límites bajos (DronSeguimiento.LIMITES_CONTROL_REAL), nunca roll; sin objetivo, rc 0 0 0 0.
- *    Solo manda con las condiciones cumplidas (DronSeguimiento.decidirSeguimiento). Se detiene con Detener, un botón
- *    de movimiento, la inclinación, Despegar, Aterrizar, EMERGENCIA, el failsafe, si dejan de cumplirse las
- *    condiciones, al pasar a segundo plano o al salir de la cabina.
+ *    Solo manda con las condiciones cumplidas (DronSeguimiento.decidirSeguimiento); si dejan de cumplirse (por
+ *    ejemplo, el análisis se pone lento), frena y queda quieto con el seguimiento activo ("Analizando…").
+ *    Se detiene con Detener, un botón de movimiento, la inclinación, Despegar, Aterrizar, EMERGENCIA, el failsafe,
+ *    al pasar a segundo plano o al salir de la cabina.
  *  - Botón de EMERGENCIA fijo y siempre visible (vertical y horizontal).
  *  - Confirmación explícita antes de despegar; no se despega si no llega telemetría.
  *  - Failsafe: sin telemetría en vuelo por más del tiempo configurado → freno (rc 0 0 0 0) y aterrizaje.
@@ -63,6 +64,7 @@ const Dron = (() => {
     let _controlReal = false;      // el seguimiento ya está moviendo el dron (en vuelo, con las condiciones)
     let _pedidoSeguimiento = 0;    // cambia con todo lo que detiene el seguimiento: un "Seguir" que estaba cargando no se activa solo
     let _preparando = false;       // un "Seguir" está cargando el detector o el objeto
+    let _avisoCargaMostrado = false; // el aviso de la carga del seguimiento ya se mostró en esta cabina
     let _esperandoDesde = 0;       // desde cuándo no puede mover el dron (el motivo se muestra si dura más de 2 s)
     let _onVisibilidad = null;
     let _accionVuelo = false;      // despegue o aterrizaje en curso
@@ -96,6 +98,7 @@ const Dron = (() => {
         await _limpiarInstancias();
         if (gen !== _generacion) return;
         _contenedor = contenedor;
+        _avisoCargaMostrado = false;
 
         const perfil = await ConfigDron.cargarPerfil(ConfigDron.perfilActivoId());
         if (gen !== _generacion) return;
@@ -196,6 +199,20 @@ const Dron = (() => {
         _actualizarEstadoUI('conectado');
         _iniciarWatchdog();
         _iniciarVideo();
+        _precargarSeguimiento();
+    }
+
+    /**
+     * Carga y calienta los modelos del seguimiento con el dron en el piso, en segundo plano. La primera carga
+     * frena la pantalla unos segundos (WebGL compila): en el aire, esa pausa podría parecer una pérdida de
+     * conexión. Si se despega antes, se carga recién al tocar Seguir (como antes).
+     */
+    function _precargarSeguimiento() {
+        const s = _seguimiento;
+        if (!s || s.modeloCargado) return;
+        setTimeout(() => {
+            if (s === _seguimiento && !_adaptador?.enVuelo && !_maniobraEnCurso()) s.inicializar();
+        }, 1500);
     }
 
     function _textoVideo(texto) {
@@ -654,7 +671,11 @@ const Dron = (() => {
             if (!_seguimiento) return; // salió de la cabina mientras cargaba
             if (!res.ok) { App.mostrarToast(`No se pudo preparar el seguimiento: ${res.error}`, 'advertencia', 7000); return; }
             if (!vigente()) { App.mostrarToast('Cambió el estado del dron mientras se preparaba: volvé a tocar Seguir.', 'info'); return; }
-            if (res.aviso) App.mostrarToast(res.aviso, 'advertencia', 8000);
+        }
+        // Lo que conviene saber de la carga (por ejemplo, sin placa de video), una vez (también si se cargó antes, en el piso)
+        if (_seguimiento.avisoCarga && !_avisoCargaMostrado) {
+            _avisoCargaMostrado = true;
+            App.mostrarToast(_seguimiento.avisoCarga, 'advertencia', 8000);
         }
         // La inclinación y el seguimiento mueven los mismos ejes: no andan juntos
         if (_modoGiro) {
@@ -668,12 +689,8 @@ const Dron = (() => {
         _seguimiento.onComando = _onSeguimientoComando;
         _panelSeguimiento?.destruir();
         _panelSeguimiento = new DronSeguimiento.Panel(_q('#cab-panel-seg'));
-        _seguimiento.onEstado = (nuevo, anterior, info) => {
-            _pantallaSeg?.cambioDeEstado(nuevo, anterior, info);
-            if (_modoSeguimiento && nuevo === 'perdido') {
-                App.mostrarToast(_controlReal ? 'Objetivo perdido: el dron queda quieto.' : 'Objetivo perdido.', 'advertencia', 5000);
-            }
-        };
+        // "Objetivo perdido" se ve en la tarjeta y en la etiqueta del video (no como aviso que se apila)
+        _seguimiento.onEstado = (nuevo, anterior, info) => _pantallaSeg?.cambioDeEstado(nuevo, anterior, info);
         _seguimiento.activar();
         _pantallaSeg?.setActivo(true);
         const enVuelo = !!_adaptador?.enVuelo;
@@ -709,13 +726,18 @@ const Dron = (() => {
             mandando: _controlReal,
         });
         if (decision.accion === 'detener') {
-            // Estaba moviendo el dron y dejó de poder: freno y fin del seguimiento (hay que volver a pedirlo)
+            // Aterrizó, se cortó la conexión o empezó una maniobra mientras lo movía: freno y fin del seguimiento
             _apagarSeguimiento();
             App.mostrarToast(`El seguimiento se detuvo: ${decision.motivo}.`, 'advertencia', 7000);
             return;
         }
+        if (decision.accion === 'quieto') {
+            // Lo movía y dejaron de cumplirse las condiciones (por ejemplo, el análisis se puso lento): freno ya
+            // (rc 0 0 0 0) y el seguimiento sigue activo; cuando se cumplan otra vez, vuelve a moverlo solo
+            _dejarDeMandar(true);
+        }
         let textoComando;
-        if (decision.accion !== 'esperar') _esperandoDesde = 0;
+        if (decision.accion !== 'esperar' && decision.accion !== 'quieto') _esperandoDesde = 0;
         if (decision.accion === 'mandar') {
             if (!_controlReal) _soltarMandos(); // empieza a mover el dron: ningún botón ni joystick queda apretado
             _controlReal = true;
@@ -729,13 +751,16 @@ const Dron = (() => {
                 : info.estado === 'perdido' ? 'El dron queda quieto.' : 'El dron queda quieto hasta confirmar el objetivo.', sigue);
             // El estado ya está en la etiqueta de arriba del video: el cartel solo hace falta en el modo técnico (con el rc)
             _mostrarCartel(App.modoTecnico() ? `${DronSeguimiento.estadoCorto(info).texto} · ${DronSeguimiento.textoRc(ejes)}` : '');
-        } else if (decision.accion === 'esperar') {
-            // Al tocar Seguir, los primeros instantes todavía no hay medida de velocidad: el motivo solo si dura
+        } else if (decision.accion === 'esperar' || decision.accion === 'quieto') {
+            // El dron queda quieto (sus ejes están en 0) y el seguimiento sigue activo
             if (!_esperandoDesde) _esperandoDesde = performance.now();
-            const texto = performance.now() - _esperandoDesde > 2000 ? `Todavía no sigue: ${decision.motivo}` : 'Preparando para seguir...';
+            let texto;
+            if (decision.lento) texto = 'Analizando… el dron queda quieto';
+            else if (performance.now() - _esperandoDesde > 2000) texto = `Quieto: ${decision.motivo}`;
+            else texto = 'Preparando para seguir...';
             textoComando = `${texto}.`;
             _pantallaSeg?.setModo(textoComando, false);
-            _mostrarCartel(texto);
+            _mostrarCartel(App.modoTecnico() && decision.lento ? `${texto} (${decision.motivo})` : texto);
         } else {
             textoComando = 'En el piso: no se manda nada.';
             _pantallaSeg?.setModo(TEXTO_EN_EL_PISO, false);
@@ -1250,7 +1275,7 @@ const Dron = (() => {
             <!-- Seguimiento estilo RAC (las tarjetas las arma dron-seguimiento-ui.js) -->
             <section class="border-top pt-4 mt-3 con-seguimiento">
                 <p class="etiqueta">Seguimiento</p>
-                <p class="small text-body-secondary">Tocá Seguir persona (la cara o, si no se ve, el cuerpo) o Seguir objeto. Con el dron en el aire, lo sigue despacio.</p>
+                <p class="small text-body-secondary">Seguir persona sigue la cara o el cuerpo; Seguir objeto, lo que la persona tiene en la mano o uno de tus objetos. En el aire lo sigue despacio.</p>
                 <div id="cab-seguimiento"></div>
                 <img id="cab-foto-prueba" src="img/prueba-persona.jpg" alt="" hidden>
             </section>

@@ -73,6 +73,7 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
 
     <!-- Módulo del dron, sensores y configuración -->
     <!-- Diferencia entre la web y el APK: solo en este archivo -->
+    <script src="js/avisos.js"></script>
     <script src="js/plataforma.js"></script>
     <script src="js/dron-adaptadores.js"></script>
     <script src="js/dron-joystick.js"></script>
