@@ -5,7 +5,7 @@
  * Las tarjetas de la pantalla de seguimiento, iguales para las dos fuentes:
  *  - "Cámara del celular" (#/seguimiento): para probar sin dron; nunca se manda nada al dron.
  *  - "Video del dron" (cabina): en el piso solo marca el objetivo; en vuelo, la cabina mueve el dron.
- * Tiene: Seguir persona / Seguir objeto (con la lista de objetos y "Agregar objeto propio") / Detener,
+ * Tiene: Seguir persona / Seguir objeto ("Objeto en la mano", los objetos propios y "Agregar objeto propio") / Detener,
  * tarjeta de Estado, Análisis de confianza e Historial de detección (últimos 50, con Limpiar; queda guardado en el teléfono).
  * El comando calculado y el Diagnóstico de la detección son del modo técnico.
  * El video con los recuadros lo dibuja DronSeguimiento; acá solo se escucha el toque para elegir.
@@ -20,6 +20,7 @@ const DronPantallaSeguimiento = (() => {
     const MAX_HISTORIAL = 50;
     const CLAVE_HISTORIAL = 'grupo5dron_historial';
     const CLAVE_OBJETO = 'grupo5dron_ultimo_objeto'; // lo último elegido en la lista: solo queda marcado, no arranca nada
+    const VALOR_MANO = 'mano:';                      // la opción "Objeto en la mano" de la lista
 
     function leerGuardado(clave) {
         try { return JSON.parse(globalThis.localStorage?.getItem(clave) || 'null'); } catch (_) { return null; }
@@ -73,7 +74,7 @@ const DronPantallaSeguimiento = (() => {
          * @param {HTMLElement} o.cajaVideo caja que contiene el video y el lienzo de los recuadros (para tocar)
          * @param {HTMLElement} [o.chipFps] insignia de FPS sobre el video
          * @param {'camara'|'dron'} o.fuente
-         * @param {Function} o.onIniciar (meta) => Promise|void; meta: {tipo:'persona'} | {tipo:'clase', clase} | {tipo:'mio', id}
+         * @param {Function} o.onIniciar (meta) => Promise|void; meta: {tipo:'persona'} | {tipo:'mano'} | {tipo:'mio', id}
          * @param {Function} o.onDetener () => void
          * @param {Function} o.onTocar (x, y) => {ok:boolean, nombre?:string}
          * @param {Function} o.onDiagnosticar () => Promise<{items:Array, conclusion:string}>
@@ -106,6 +107,7 @@ const DronPantallaSeguimiento = (() => {
                     <div class="border rounded p-3" data-rac="panel-objeto" hidden>
                         <label class="form-label small text-body-secondary mb-1" for="rac-objeto-${dron ? 'dron' : 'camara'}">¿Qué objeto?</label>
                         <select class="form-select" id="rac-objeto-${dron ? 'dron' : 'camara'}" data-rac="objeto"></select>
+                        <p class="form-text mb-0" data-rac="ayuda-objeto"></p>
                         <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
                             <button class="btn btn-outline-primary flex-fill" data-rac="seguir-este">Seguir este objeto</button>
                             <a href="#/objetos" class="btn btn-sm btn-link" data-rac="agregar-objeto">Agregar objeto propio</a>
@@ -150,15 +152,15 @@ const DronPantallaSeguimiento = (() => {
             this._q('[data-rac="seguir-persona"]')?.addEventListener('click', () => this._pedir({ tipo: 'persona' }));
             this._q('[data-rac="seguir-objeto"]')?.addEventListener('click', () => this._mostrarPanelObjeto(this._q('[data-rac="panel-objeto"]').hidden));
             this._q('[data-rac="seguir-este"]').addEventListener('click', () => {
-                const v = this._q('[data-rac="objeto"]').value || '';
+                const v = this._q('[data-rac="objeto"]').value || VALOR_MANO;
                 const [tipo, ...resto] = v.split(':');
                 const valor = resto.join(':');
-                if (!valor) return;
+                if (tipo === 'mio' && !valor) return;
                 guardar(CLAVE_OBJETO, v);
                 this._mostrarPanelObjeto(false);
-                this._pedir(tipo === 'mio' ? { tipo: 'mio', id: valor } : { tipo: 'clase', clase: valor });
+                this._pedir(tipo === 'mio' ? { tipo: 'mio', id: valor } : { tipo: 'mano' });
             });
-            this._q('[data-rac="objeto"]').addEventListener('change', e => guardar(CLAVE_OBJETO, e.target.value));
+            this._q('[data-rac="objeto"]').addEventListener('change', e => { guardar(CLAVE_OBJETO, e.target.value); this._ayudaObjeto(); });
             this._q('[data-rac="detener"]')?.addEventListener('click', () => this.o.onDetener());
             this._q('[data-rac="limpiar"]').addEventListener('click', () => this.limpiarHistorial());
             this._q('[data-rac="diagnosticar"]').addEventListener('click', () => this._diagnosticar());
@@ -194,25 +196,32 @@ const DronPantallaSeguimiento = (() => {
         }
 
         /**
-         * Llena la lista de "Seguir objeto": primero los objetos propios ("Mis objetos") y después
-         * los que reconoce la app (COCO-SSD, en español).
+         * Llena la lista de "Seguir objeto": primero "Objeto en la mano" (lo que la persona tiene en la mano,
+         * la opción por defecto) y abajo los objetos propios ("Mis objetos").
          * @param {Array<{id:string, nombre:string}>} objetos
          */
         setObjetos(objetos) {
             const sel = this._q('[data-rac="objeto"]');
             const anterior = sel.value;
-            const grupo = (etiqueta, opciones) => {
+            const opciones = [new Option('Objeto en la mano', VALOR_MANO)];
+            if (objetos.length) {
                 const g = document.createElement('optgroup');
-                g.label = etiqueta;
-                g.append(...opciones);
-                return g;
-            };
-            const grupos = [];
-            if (objetos.length) grupos.push(grupo('Mis objetos', objetos.map(o => new Option(o.nombre, `mio:${o.id}`))));
-            grupos.push(grupo('Objetos que reconoce la app', DronSeguimiento.clasesParaSeguir().map(c => new Option(c.nombre, `clase:${c.clase}`))));
-            sel.replaceChildren(...grupos);
+                g.label = 'Mis objetos';
+                g.append(...objetos.map(o => new Option(o.nombre, `mio:${o.id}`)));
+                opciones.push(g);
+            }
+            sel.replaceChildren(...opciones);
             const elegido = [leerGuardado(CLAVE_OBJETO), anterior].find(v => v && [...sel.options].some(o => o.value === v));
-            if (elegido) sel.value = elegido;
+            sel.value = elegido || VALOR_MANO;
+            this._ayudaObjeto();
+        }
+
+        /** Una línea que explica la opción elegida. */
+        _ayudaObjeto() {
+            const mano = (this._q('[data-rac="objeto"]').value || VALOR_MANO) === VALOR_MANO;
+            this._q('[data-rac="ayuda-objeto"]').textContent = mano
+                ? 'Sigue lo que la persona tiene en la mano (una botella, un celular, una taza), aunque lo mueva.'
+                : 'Sigue tu objeto esté donde esté, en la mano de alguien o no.';
         }
 
         /** Marca qué botón corresponde a lo que se sigue (por ejemplo, si se arrancó desde otro lado). */
@@ -285,7 +294,7 @@ const DronPantallaSeguimiento = (() => {
             this._ultimo = ahora;
             this._pintarEstado(DronSeguimiento.estadoTarjeta(info));
             this._q('[data-rac="comando"]').textContent = textoComando;
-            if (this.o.chipFps) this.o.chipFps.textContent = `${info.fps || 0} FPS`;
+            if (this.o.chipFps) this.o.chipFps.textContent = DronSeguimiento.textoRendimiento(info);
             const barras = this._q('[data-rac="barras"]');
             const lista = info.analisis || [];
             barras.replaceChildren(...(lista.length ? lista.map(b => this._barra(b)) : [Object.assign(document.createElement('p'), { className: 'small text-body-secondary mb-0', textContent: 'No ve nada todavía.' })]));

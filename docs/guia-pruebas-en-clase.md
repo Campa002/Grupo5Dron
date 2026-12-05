@@ -307,7 +307,7 @@ Para que lo mueva tienen que cumplirse todas estas condiciones: altura entre 80 
 - **Hacer después:** subí a la altura de la cara (con Subir, unos 120 cm) y recién ahí tocá **Seguir persona** (fila de arriba). La persona camina despacio de costado, 1 m para cada lado, y da un paso hacia adelante y otro hacia atrás.
 - **Debería:**
   - "Confirmando: Persona (n/8)" y después "Siguiendo: Persona" (necesita 8 detecciones seguidas de 75 % o más);
-  - el dron gira despacio para mirar a la persona (giro hasta 20 de 100), sube o baja un poco y avanza o retrocede despacio (hasta 15) para mantener la distancia (~3 m); **nunca se mueve de costado**;
+  - el dron gira despacio para mirar a la persona (giro hasta 20 de 100), sube o baja un poco y, si la persona está lejos, avanza despacio (hasta 15) hasta ~2 m; si está más cerca, se queda en el lugar: **nunca retrocede solo** (si alguien camina hacia el dron, tocar Detener seguimiento); **nunca se mueve de costado**;
   - con el modo técnico, el comando "rc 0 X Y Z" a la vista (el primer número, el de costado, siempre 0).
 - **Si no lo mueve:** el cartel dice "Todavía no sigue: …" con el motivo (por ejemplo, altura menor a 80 cm, batería menor a 30 %, la imagen se analiza muy lento). Anotalo. Si era la altura, subí con Subir: cuando se cumple, empieza solo.
 - **Si deja de cumplirse algo mientras lo movía:** frena, avisa "El seguimiento se detuvo: …" con el motivo, y hay que volver a tocar Seguir persona.

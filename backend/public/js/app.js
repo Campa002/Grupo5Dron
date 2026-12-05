@@ -108,38 +108,53 @@ const App = (() => {
      * @param {string} tipo 'exito' | 'error' | 'advertencia' | 'info'
      * @param {number} duracion Milisegundos visible (por defecto 3500ms)
      */
+    // Avisos: uno solo a la vez y sin repetir el mismo mensaje (la regla está en avisos.js, con pruebas)
+    const _avisos = new Avisos.ColaAvisos();
+    let _toastEl = null;
+    let _toastTimer = null;
+
     function mostrarToast(mensaje, tipo = 'info', duracion = 3500) {
+        const r = _avisos.pedir({ texto: String(mensaje), tipo, duracion }, Date.now());
+        if (r.accion === 'extender') _programarFinToast(r.aviso.duracion);
+        else if (r.accion === 'mostrar') _dibujarToast(r.aviso);
+    }
+
+    function _dibujarToast(aviso) {
         const contenedor = document.getElementById('toast-contenedor');
         if (!contenedor) return;
-
         const iconos = {
             exito: 'check',
             error: 'cruz',
             advertencia: 'alerta',
             info: 'info',
         };
-
+        _toastEl?.remove(); // el anterior se va enseguida: nunca hay dos
         // Texto plano (textContent): un mensaje que venga del servidor no puede inyectar HTML
         const toast = document.createElement('div');
-        toast.className = `toast show toast--${tipo}`;
+        toast.className = `toast show toast--${aviso.tipo}`;
+        toast.setAttribute('role', aviso.tipo === 'error' ? 'alert' : 'status');
         const icono = document.createElement('i');
-        icono.className = `bi ${ICONOS[iconos[tipo]] || ICONOS.info}`;
+        icono.className = `bi ${ICONOS[iconos[aviso.tipo]] || ICONOS.info}`;
         icono.setAttribute('aria-hidden', 'true');
         const texto = document.createElement('span');
         texto.className = 'toast__texto';
-        texto.textContent = mensaje;
+        texto.textContent = aviso.texto;
         toast.append(icono, texto);
-
         contenedor.appendChild(toast);
+        _toastEl = toast;
+        _programarFinToast(aviso.duracion);
+    }
 
-        // Auto eliminar tras la duración con animación
-        setTimeout(() => {
-            toast.classList.add('saliendo');
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 300);
+    /** Al vencer, se va con una animación y, si había uno esperando, aparece ese. */
+    function _programarFinToast(duracion) {
+        clearTimeout(_toastTimer);
+        _toastTimer = setTimeout(() => {
+            const toast = _toastEl;
+            _toastEl = null;
+            toast?.classList.add('saliendo');
+            setTimeout(() => toast?.remove(), 300);
+            const siguiente = _avisos.terminar(Date.now());
+            if (siguiente) _dibujarToast(siguiente);
         }, duracion);
     }
 
@@ -926,9 +941,10 @@ const App = (() => {
 
             let respuesta;
             let error = null;
+            let causa = null;
             let puertoLocal = null;
             if (tieneNativo) {
-                ({ respuesta, error, puertoLocal } = await DN.enviarComando(ip, puerto, cmd, 5000));
+                ({ respuesta, error, causa, puertoLocal } = await DN.enviarComando(ip, puerto, cmd, 5000));
             } else {
                 await new Promise(r => setTimeout(r, 200));
                 respuesta = cmd === 'battery?' ? '85' : 'ok';
@@ -942,11 +958,11 @@ const App = (() => {
                 registrarError(`"${cmd}" respondió "${respuesta}"${error ? ' (' + error + ')' : ''}`);
             }
             actualizarUIResumen();
-            return { respuesta: String(respuesta ?? ''), error, ms };
+            return { respuesta: String(respuesta ?? ''), error, causa, puertoLocal, ms };
         }
 
         // ---- Prueba en pasos numerados con un resultado claro (vista normal) ----
-        const PASOS = ['app', 'command', 'bateria', 'telemetria', 'video'];
+        const PASOS = ['app', 'red', 'command', 'bateria', 'telemetria', 'video'];
         const BATERIA_MINIMA = 20;
         const resultadoPasos = {};
         let probando = false;
@@ -1002,33 +1018,52 @@ const App = (() => {
                 if (btn) btn.disabled = false;
             };
 
-            // 01 — App y WiFi del Tello
+            // 01 — App y plugin del dron
             if (!tieneNativo) {
-                marcarPaso('app', 'error', 'Estás en el navegador: el navegador no puede hablar con el dron.');
-                faltas.push('abrir la app instalada en el celular');
+                const { mensaje } = DronAdaptadores.causaDeConexion({ sinPlugin: true, faltaPlugin: Plataforma.faltaPlugin });
+                marcarPaso('app', 'error', Plataforma.faltaPlugin ? mensaje : 'Estás en el navegador: el navegador no puede hablar con el dron.');
+                faltas.push(Plataforma.faltaPlugin ? 'instalar de nuevo el APK del dron' : 'abrir la app instalada en el celular');
                 terminar();
                 return;
             }
-            marcarPaso('app', 'acento', 'Vinculando el WiFi del Tello...');
+            try {
+                const inf = await DN.info();
+                marcarPaso('app', 'exito', `Plugin detectado (versión ${inf?.version || '?'}, Android ${inf?.sdkAndroid || '?'}).`);
+            } catch (e) {
+                marcarPaso('app', 'advertencia', `El plugin no contestó: ${e?.message || e}. Se prueba igual.`);
+            }
+            if (paginaCerrada) return;
+
+            // 02 — Red WiFi del Tello (nombre, dirección y si se vinculó)
+            marcarPaso('red', 'acento', 'Buscando la red del Tello...');
             const red = await DN.vincularRedWifi();
+            const diagRed = await DN.diagnostico();
             if (paginaCerrada) return;
             estadoDiag.wifi = red.vinculada ? `Vinculada (${red.motivo || 'OK'})` : `NO vinculada (${red.motivo || 'sin motivo'})`;
             estadoDiag.red = textoRed(red.red);
-            if (red.red === 'wifi') marcarPaso('app', 'exito', 'Usa el WiFi del Tello.');
-            else if (red.red === 'datos') marcarPaso('app', 'advertencia', 'Usa los datos móviles, no el WiFi del Tello. Se prueba igual.');
-            else marcarPaso('app', 'advertencia', `No encontré el WiFi del Tello (${red.motivo || 'sin motivo'}). Se prueba igual.`);
+            const nombre = diagRed?.nombreWifi && !/no disponible/.test(diagRed.nombreWifi) ? `${diagRed.nombreWifi} · ` : '';
+            if (red.vinculada && String(red.ipLocal || '').startsWith('192.168.10.')) {
+                marcarPaso('red', 'exito', `${nombre}Red del Tello encontrada y vinculada (IP del celular ${red.ipLocal}).`);
+            } else {
+                const { mensaje } = DronAdaptadores.causaDeConexion({ red, diag: diagRed });
+                marcarPaso('red', 'error', red.vinculada ? `${nombre}${mensaje}` : mensaje);
+                faltas.push('que el celular esté en el WiFi del Tello');
+            }
 
-            // 02 — Respuesta del dron
+            // 03 — Respuesta del dron a "command" (con el puerto local que se usó)
             marcarPaso('command', 'acento', 'Conectando con el dron...');
             const rc = await enviarPrueba('command');
             if (paginaCerrada) return;
             if (!rc || !DronAdaptadores.esOk(rc.respuesta)) {
-                marcarPaso('command', 'error', `No respondió (${rc?.respuesta || 'sin respuesta'}). Prendé el dron y conectá el celular a su WiFi TELLO-XXXXXX. Apagá los datos móviles y volvé a probar.`);
+                const diag = await DN.diagnostico();
+                if (paginaCerrada) return;
+                const { mensaje } = DronAdaptadores.causaDeConexion({ red, comando: rc, diag });
+                marcarPaso('command', 'error', `${mensaje} (respuesta: ${rc?.respuesta || 'sin respuesta'}${rc?.puertoLocal > 0 ? `, puerto local ${rc.puertoLocal}` : ''}).`);
                 faltas.push('que el dron responda');
                 terminar();
                 return;
             }
-            marcarPaso('command', 'exito', `Respondió bien (en ${(rc.ms / 1000).toFixed(1)} s).`);
+            marcarPaso('command', 'exito', `Respondió "ok" en ${(rc.ms / 1000).toFixed(1)} s (puerto local ${rc.puertoLocal > 0 ? rc.puertoLocal : '?'}).`);
 
             // 03 — Batería
             marcarPaso('bateria', 'acento', 'Preguntando la batería...');
@@ -1049,7 +1084,7 @@ const App = (() => {
             marcarPaso('telemetria', 'acento', 'Esperando los datos del dron...');
             const llegoTel = await esperarHasta(() => estadoDiag.telemetriaTotal > 0, 3000);
             if (paginaCerrada) return;
-            if (llegoTel) marcarPaso('telemetria', 'exito', 'Llegan los datos del dron (batería, altura).');
+            if (llegoTel) marcarPaso('telemetria', 'exito', `Llegan los datos del dron (${estadoDiag.telemetriaTotal} paquetes hasta ahora).`);
             else {
                 marcarPaso('telemetria', 'error', 'No llegan. Sin estos datos la cabina no deja despegar.');
                 faltas.push('que lleguen los datos del dron');
@@ -1062,7 +1097,7 @@ const App = (() => {
             if (paginaCerrada) return;
             const llegoVideo = DronAdaptadores.esOk(rv?.respuesta) && await esperarHasta(() => estadoDiag.totalBytesVideo > bytesAntes, 3000);
             if (paginaCerrada) return;
-            if (llegoVideo) marcarPaso('video', 'exito', 'Llega video.');
+            if (llegoVideo) marcarPaso('video', 'exito', `Llega video (${estadoDiag.totalBytesVideo.toLocaleString()} bytes hasta ahora).`);
             else {
                 marcarPaso('video', 'advertencia', 'No llega video. Se puede volar, pero sin imagen ni seguimiento.');
                 avisos.push('no llega video');
@@ -1169,7 +1204,7 @@ const App = (() => {
                 try {
                     const inf = await DN.info();
                     const puertoCmd = inf.puertoLocalComandos > 0 ? inf.puertoLocalComandos : 'sin abrir';
-                    estadoDiag.pluginInfo = `v${inf.version || '?'} (Android SDK ${inf.sdkAndroid || '?'}, red vinculada: ${inf.redVinculada ? 'sí' : 'no'}, red: ${inf.red || '?'}, puerto local de comandos: ${puertoCmd})`;
+                    estadoDiag.pluginInfo = `v${inf.version || '?'} (Android SDK ${inf.sdkAndroid || '?'}, red vinculada: ${inf.redVinculada ? 'sí' : 'no'}, red: ${inf.red || '?'}${inf.ipLocal ? ` ${inf.ipLocal}` : ''}, puerto local de comandos: ${puertoCmd}${inf.vpn ? ', VPN prendida' : ''})`;
                 } catch (e) {
                     estadoDiag.pluginInfo = `Error: ${e.message}`;
                     registrarError(e);
@@ -1221,6 +1256,7 @@ const App = (() => {
         });
 
         q('#btn-copiar-diagnostico')?.addEventListener('click', async () => {
+            const diagPluginTexto = tieneNativo ? DronAdaptadores.textoDiagnostico(await DN.diagnostico()) : ['Plugin: no hay (navegador).'];
             const informe = [
                 '========================================',
                 'INFORME DE DIAGNÓSTICO — GRUPO 5 DRON',
@@ -1243,6 +1279,9 @@ const App = (() => {
                 `• Modelo de seguimiento: ${estadoDiag.modelo}`,
                 `• Modo técnico:          ${modoTecnico() ? 'activado' : 'apagado'}`,
                 ...estadoDiag.modeloDetalle.map(l => `    ${l}`),
+                '----------------------------------------',
+                'LO QUE VE EL PLUGIN (redes, socket y último error):',
+                ...diagPluginTexto,
                 '----------------------------------------',
                 'ÚLTIMOS ERRORES REGISTRADOS:',
                 estadoDiag.errores.length ? estadoDiag.errores.join('\n') : 'Ninguno.',

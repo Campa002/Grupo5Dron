@@ -77,28 +77,28 @@ test('recorrido completo: sigue a una persona a la derecha dentro de los límite
     assert.equal(enviados[enviados.length - 1].estado, 'perdido', 'no vuelve a moverse solo');
 });
 
-test('decidirSeguimiento: en el piso solo marca; en vuelo manda; si deja de poder, se detiene', () => {
+test('decidirSeguimiento: en el piso solo marca; en vuelo manda; sin condiciones queda quieto; sin vuelo o conexión, se detiene', () => {
     const decidir = Seguimiento.decidirSeguimiento;
     const bien = { enVuelo: true, conexionOk: true, maniobra: false, condiciones: { ok: true, motivos: [] }, mandando: false };
     // En el piso nunca manda, aunque se cumpla todo lo demás
     assert.equal(decidir({ ...bien, enVuelo: false }).accion, 'piso');
     assert.equal(decidir({ ...bien, enVuelo: false, condiciones: { ok: false, motivos: ['x'] } }).accion, 'piso');
     // En vuelo y con todo bien: manda (estando quieto o ya mandando)
-    assert.deepEqual(decidir(bien), { accion: 'mandar', motivo: '' });
-    assert.deepEqual(decidir({ ...bien, mandando: true }), { accion: 'mandar', motivo: '' });
+    assert.equal(decidir(bien).accion, 'mandar');
+    assert.equal(decidir({ ...bien, mandando: true }).accion, 'mandar');
     // Falta algo antes de empezar a mover el dron: espera (no manda nada) y dice por qué
     const casos = [
-        [{ conexionOk: false }, 'conexión'],
-        [{ maniobra: true }, 'despegando o aterrizando'],
-        [{ condiciones: { ok: false, motivos: ['altura menor a 80 cm'] } }, 'altura menor a 80 cm'],
+        [{ conexionOk: false }, 'conexión', 'detener'],
+        [{ maniobra: true }, 'despegando o aterrizando', 'detener'],
+        // Las condiciones (altura, batería, velocidad) ya no lo apagan: queda quieto y sigue activo
+        [{ condiciones: { ok: false, motivos: ['altura menor a 80 cm'] } }, 'altura menor a 80 cm', 'quieto'],
     ];
-    for (const [cambio, texto] of casos) {
+    for (const [cambio, texto, mientrasMovia] of casos) {
         const espera = decidir({ ...bien, ...cambio });
         assert.equal(espera.accion, 'esperar', JSON.stringify(cambio));
         assert.ok(espera.motivo.includes(texto), espera.motivo);
-        // Lo mismo mientras ya movía el dron: se detiene (freno y hay que volver a pedirlo)
         const corte = decidir({ ...bien, ...cambio, mandando: true });
-        assert.equal(corte.accion, 'detener', JSON.stringify(cambio));
+        assert.equal(corte.accion, mientrasMovia, JSON.stringify(cambio));
         assert.ok(corte.motivo.includes(texto), corte.motivo);
     }
     // Aterrizó (o se apagó) mientras lo movía: se detiene, no queda "en el piso" mandando
