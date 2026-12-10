@@ -385,12 +385,6 @@ test('reglas de RAC editables, con los valores acordados (75 %, 8 detecciones, 3
     assert.equal(A.reverificarMs, 1000);
 });
 
-test('cartel de la cámara del celular en palabras: qué haría el dron', () => {
-    assert.equal(Seguimiento.describirComando({ yaw: 0, ud: 0, fb: 0 }), 'se quedaría quieto');
-    assert.equal(Seguimiento.describirComando({ yaw: 0.2, ud: 0, fb: 0.1 }), 'avanzaría, giraría a la derecha');
-    assert.equal(Seguimiento.describirComando({ yaw: -0.2, ud: -0.1, fb: -0.1 }), 'retrocedería, giraría a la izquierda, bajaría');
-});
-
 test('estado corto para la etiqueta sobre la imagen', () => {
     assert.equal(Seguimiento.estadoCorto({ estado: 'siguiendo' }).texto, 'Siguiendo: Persona');
     assert.equal(Seguimiento.estadoCorto({ estado: 'buscando' }).texto, 'Buscando objetivo');

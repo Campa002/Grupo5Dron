@@ -504,6 +504,7 @@ const App = (() => {
     /**
      * Inicializa la pantalla de Seguimiento con la cámara del celular (/pages/seguimiento.php), estilo RAC.
      * Misma tubería y mismas tarjetas que la cabina, pero con la cámara: nunca se manda nada al dron.
+     * Lo que haría la cabina con el dron en el aire lo calcula DronEnsayo (mismas funciones que la cabina).
      * @param {HTMLElement} contenedor
      * @returns {Function} limpieza que apaga la cámara y el seguimiento al salir de la página
      */
@@ -519,7 +520,84 @@ const App = (() => {
         let camara = null;
         let paginaCerrada = false;
         let panelTecnico = null;
-        const seg = new DronSeguimiento({ videoEl: video, canvasDebug: q('#seg-canvas'), miniatura: q('#seg-miniatura') });
+        // simularVuelo: las condiciones se calculan como con el dron en el aire (solo cuenta la velocidad del celular)
+        const seg = new DronSeguimiento({ videoEl: video, canvasDebug: q('#seg-canvas'), miniatura: q('#seg-miniatura'), simularVuelo: true });
+
+        // Cámara trasera o delantera (se recuerda en el teléfono)
+        const CLAVE_CAMARA = 'grupo5dron_camara_seguimiento';
+        let lado = 'environment';
+        try { if (localStorage.getItem(CLAVE_CAMARA) === 'user') lado = 'user'; } catch (_) { /* sin almacenamiento: la trasera */ }
+        contenedor.querySelectorAll('input[name="seg-camara"]').forEach(r => { r.checked = r.value === lado; });
+
+        // Qué haría el dron: estado de la simulación, estadísticas para el informe y las barras de cada eje
+        let mandandoEnsayo = false;
+        let estadisticas = null;
+        let ultimoInfo = null;
+        let tPintado = 0;
+        const ensayoTitulo = q('#seg-ensayo-titulo');
+        const ensayoDetalle = q('#seg-ensayo-detalle');
+        const rendimiento = q('#seg-rendimiento');
+        const EJES = [['giro', 'Giro', 'tri-izq', 'tri-der'], ['altura', 'Altura', 'tri-abajo', 'tri-arriba'], ['avance', 'Avance', 'tri-abajo', 'tri-arriba']];
+        const filasEje = {};
+        q('#seg-ensayo-barras').replaceChildren(...EJES.map(([clave, nombre]) => {
+            const fila = document.createElement('div');
+            fila.className = 'ensayo-eje';
+            const etiqueta = document.createElement('span');
+            etiqueta.textContent = nombre;
+            const pista = document.createElement('div');
+            pista.className = 'ensayo-eje__pista';
+            pista.setAttribute('aria-hidden', 'true');
+            const relleno = document.createElement('div');
+            relleno.className = 'ensayo-eje__relleno';
+            pista.append(relleno);
+            const valor = document.createElement('span');
+            valor.className = 'ensayo-eje__valor';
+            fila.append(etiqueta, pista, valor);
+            filasEje[clave] = { relleno, valor, texto: null };
+            return fila;
+        }));
+
+        /** Pinta lo que haría el dron (d: DronEnsayo.describirEnsayo; null = detenido). */
+        function pintarEnsayo(d) {
+            ensayoTitulo.textContent = d?.titulo || 'Tocá Seguir persona o Seguir objeto.';
+            ensayoTitulo.dataset.mueve = d?.mueve ? '1' : '';
+            ensayoDetalle.textContent = d?.detalle || '';
+            for (const [clave, , icoNeg, icoPos] of EJES) {
+                const b = d?.barras?.[clave] || { rel: 0, rc: 0, texto: 'quieto' };
+                const f = filasEje[clave];
+                f.relleno.style.left = `${b.rel < 0 ? 50 + b.rel * 50 : 50}%`;
+                f.relleno.style.width = `${Math.abs(b.rel) * 50}%`;
+                const texto = b.rc === 0 ? 'quieto' : `${b.texto} ${Math.abs(b.rc)}`;
+                if (f.texto !== texto) {
+                    f.texto = texto;
+                    textoConIcono(f.valor, b.rc === 0 ? '' : (b.rc < 0 ? icoNeg : icoPos), texto);
+                }
+            }
+        }
+        pintarEnsayo(null);
+
+        function reiniciarEnsayo() {
+            mandandoEnsayo = false;
+            estadisticas = new DronEnsayo.Estadisticas(performance.now());
+            ultimoInfo = null;
+        }
+
+        // Con el celular apoyado quieto, que la pantalla no se apague mientras sigue (si el navegador lo permite)
+        let bloqueoPantalla = null;
+        async function mantenerPantalla(si) {
+            try {
+                if (si && !bloqueoPantalla && navigator.wakeLock && document.visibilityState === 'visible') {
+                    bloqueoPantalla = await navigator.wakeLock.request('screen');
+                    bloqueoPantalla.addEventListener('release', () => { bloqueoPantalla = null; });
+                } else if (!si && bloqueoPantalla) {
+                    const b = bloqueoPantalla;
+                    bloqueoPantalla = null;
+                    await b.release();
+                }
+            } catch (_) { /* sin permiso o sin soporte: la pantalla se apaga como siempre */ }
+        }
+        const onVisibilidad = () => { if (document.visibilityState === 'visible' && seg.activo) mantenerPantalla(true); };
+        document.addEventListener('visibilitychange', onVisibilidad);
 
         /** La caja toma la proporción real de la cámara (vertical en el celular): sin franjas negras a los costados. */
         function ajustarProporcion() {
@@ -535,7 +613,7 @@ const App = (() => {
             estadoTexto.textContent = 'Pidiendo permiso para usar la cámara...';
             try {
                 camara = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+                    video: { facingMode: { ideal: lado }, width: { ideal: 960 }, height: { ideal: 720 } },
                     audio: false,
                 });
             } catch (e) {
@@ -575,7 +653,7 @@ const App = (() => {
             const res = await seg.elegirObjetivo(meta, objetosDeLaPagina);
             if (paginaCerrada) return;
             if (!res.ok) { mostrarToast(res.error, 'advertencia', 7000); return; }
-            if (seg.activo) { seg.desactivar(); seg.activar(); pantalla.setActivo(true); return; }
+            if (seg.activo) { seg.desactivar(); seg.activar(); reiniciarEnsayo(); pantalla.setActivo(true); return; }
             pantalla.setCargando(true);
             const ok = (await abrirCamara()) && (await preparar());
             pantalla.setCargando(false);
@@ -583,11 +661,14 @@ const App = (() => {
             panelTecnico?.destruir();
             panelTecnico = new DronSeguimiento.Panel(q('#seg-panel'));
             seg.activar();
+            reiniciarEnsayo();
             pantalla.setActivo(true);
+            mantenerPantalla(true);
         }
 
         function detener() {
             seg.desactivar();
+            mantenerPantalla(false);
             panelTecnico?.destruir();
             panelTecnico = null;
             cerrarCamara();
@@ -616,8 +697,22 @@ const App = (() => {
         });
 
         seg.onComando = (cmd, info) => {
-            cartel.textContent = DronSeguimiento.textoCamara(cmd, info);
-            pantalla.actualizar(info, `Comando que calcularía: ${DronSeguimiento.textoRc({ lr: 0, ...cmd })} (no se manda)`);
+            // Lo mismo que haría la cabina con el dron en el aire (límites, velocidad del celular, nunca atrás)
+            const sim = DronEnsayo.simularCabina(cmd, info, mandandoEnsayo);
+            mandandoEnsayo = sim.mandando;
+            const d = DronEnsayo.describirEnsayo(sim, info, seg.ajustes);
+            const ahora = performance.now();
+            if (info.estado !== 'apagado') {
+                estadisticas?.agregar(info, sim, ahora);
+                ultimoInfo = info;
+            }
+            cartel.textContent = d.titulo;
+            if (info.estado === 'apagado' || ahora - tPintado >= 200) {
+                tPintado = ahora;
+                pintarEnsayo(info.estado === 'apagado' ? null : d);
+                rendimiento.textContent = info.estado === 'apagado' ? 'Detecciones por segundo: -' : `Rendimiento: ${DronSeguimiento.textoRendimiento(info)}`;
+            }
+            pantalla.actualizar(info, `Comando que mandaría en el aire: ${DronSeguimiento.textoRc(sim.ejes)} (no se manda)`);
             panelTecnico?.actualizar(info);
             const e = DronSeguimiento.estadoCorto(info);
             if (chipEstado.dataset.texto !== e.texto) {
@@ -645,6 +740,56 @@ const App = (() => {
             salida.textContent = DronSeguimiento.textoPruebaCpu(r, 'person');
             btn.disabled = false;
         });
+        /** Modelo y versión de Android del celular (para el informe). */
+        async function datosCelular() {
+            let modelo = '';
+            let android = '';
+            try {
+                const h = await navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']);
+                modelo = h?.model || '';
+                android = h?.platformVersion || '';
+            } catch (_) { /* sin el dato: se saca del user agent */ }
+            if (!modelo) modelo = DronEnsayo.modeloDesdeUA(navigator.userAgent);
+            if (!android) android = (/Android\s([\d.]+)/.exec(navigator.userAgent) || [])[1] || '';
+            return { modelo, android };
+        }
+
+        q('#btn-seg-informe').addEventListener('click', async () => {
+            if (!estadisticas || !ultimoInfo) { mostrarToast('Todavía no hay datos: iniciá el seguimiento un rato.', 'info'); return; }
+            const cel = await datosCelular();
+            const texto = DronEnsayo.textoInforme({
+                fecha: new Date().toLocaleString('es-AR'),
+                celular: cel.modelo,
+                android: cel.android,
+                camara: lado === 'user' ? 'delantera' : 'trasera',
+                imagen: ultimoInfo.imagen,
+                backend: ultimoInfo.backend,
+                gpu: ultimoInfo.gpu,
+                conCaras: ultimoInfo.conCaras,
+                sigue: ultimoInfo.nombre,
+                resumen: estadisticas.resumen(),
+                ajustes: seg.ajustes,
+                liviano: ultimoInfo.liviano,
+            });
+            const ok = await DronSeguimiento.copiarTexto(texto);
+            mostrarToast(ok ? 'Informe copiado: pegalo en el chat.' : 'No se pudo copiar el informe.', ok ? 'exito' : 'advertencia');
+        });
+
+        // Cambiar de cámara: si estaba siguiendo, vuelve a empezar con la otra
+        contenedor.querySelectorAll('input[name="seg-camara"]').forEach(r => r.addEventListener('change', async () => {
+            if (!r.checked || r.value === lado) return;
+            lado = r.value;
+            try { localStorage.setItem(CLAVE_CAMARA, lado); } catch (_) { /* sin almacenamiento: vale hasta salir */ }
+            if (!camara) return;
+            const seguia = seg.activo;
+            if (seguia) seg.desactivar();
+            cerrarCamara();
+            const ok = await abrirCamara();
+            if (paginaCerrada) return;
+            if (!seguia) return;
+            if (ok) { seg.activar(); reiniciarEnsayo(); } else detener();
+        }));
+
         q('#btn-seg-copiar')?.addEventListener('click', async () => {
             const filas = seg.registro.length;
             if (!filas) { mostrarToast('Todavía no hay registro: iniciá el seguimiento un rato.', 'info'); return; }
@@ -658,6 +803,8 @@ const App = (() => {
             paginaCerrada = true;
             seg.desactivar();
             seg.onComando = null;
+            document.removeEventListener('visibilitychange', onVisibilidad);
+            mantenerPantalla(false);
             panelTecnico?.destruir();
             pantalla.destruir();
             cerrarCamara(); // apaga la cámara al salir de la pantalla

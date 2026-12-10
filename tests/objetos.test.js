@@ -151,7 +151,7 @@ test('"No encuentro": sin nada parecido durante 3 s', () => {
     s.actualizar([], 3100);
     assert.equal(s.noEncuentra, true);
     const info = { estado: s.estado, objeto: 'taza', noEncuentra: s.noEncuentra };
-    assert.equal(Seguimiento.textoCamara({ yaw: 0, ud: 0, fb: 0 }, info), 'No encuentro «taza». Probá con más fotos o más luz.');
+    assert.equal(Seguimiento.estadoTarjeta(info).titulo, 'No encuentro «taza»');
     assert.equal(Seguimiento.estadoCorto(info).texto, 'No encuentro «taza»');
     // Aparece algo parecido: se va el aviso
     s.actualizar([cand(0.5, 0.5, 0.3, 0.9)], 3300);

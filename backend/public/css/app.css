@@ -221,6 +221,35 @@ body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 .rac-estado[data-color="exito"] .rac-estado__titulo { color: var(--bs-success); }
 .rac-estado[data-color="error"] .rac-estado__titulo { color: var(--bs-danger); }
 .rac-modo--real { color: var(--bs-warning) !important; }
+
+/* ---------- Prueba sin dron: qué haría el dron (dron-ensayo.js), una barra por eje ---------- */
+.ensayo__titulo[data-mueve="1"] { color: var(--bs-success); }
+.ensayo-eje {
+    display: grid;
+    grid-template-columns: 3.75rem minmax(0, 1fr) 7rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+}
+.ensayo-eje__pista {
+    position: relative;
+    height: 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--bs-secondary-bg);
+    overflow: hidden;
+}
+.ensayo-eje__pista::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--bs-border-color);
+}
+.ensayo-eje__relleno { position: absolute; top: 0; bottom: 0; background: var(--bs-primary); }
+.ensayo-eje__valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .progress-bar[data-cuenta="si"] { background-color: var(--bs-success); }
 .rac { grid-template-columns: minmax(0, 1fr); } /* lo largo se corta en varias líneas, no ensancha la página */
 .rac-historial { max-height: 14rem; overflow-y: auto; }

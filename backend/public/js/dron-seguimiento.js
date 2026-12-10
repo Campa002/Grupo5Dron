@@ -944,6 +944,9 @@ const DronSeguimiento = (() => {
         return { ok: motivos.length + deVelocidad.length === 0, motivos: [...motivos, ...deVelocidad], lento: deVelocidad.length > 0 };
     }
 
+    /** Contexto del dron para probar sin dron (simularVuelo): en el aire, a 1,5 m, con batería y datos. */
+    const CONTEXTO_EN_EL_AIRE = Object.freeze({ enVuelo: true, alturaCm: 150, bateria: 100, telemetriaOk: true });
+
     /**
      * Qué hace el seguimiento de la cabina en cada paso de control (pura, se prueba en Node).
      * - En el piso: 'piso' (solo marca el objetivo, no manda nada).
@@ -1265,8 +1268,10 @@ const DronSeguimiento = (() => {
          * @param {Object} [opciones.ajustes] ajustes que pisan los guardados
          * @param {Function} [opciones.obtenerContexto] () => {enVuelo, alturaCm, bateria, telemetriaOk} (para el registro y las condiciones)
          * @param {HTMLCanvasElement} [opciones.miniatura] canvas donde se dibuja "lo que ve el modelo" (solo si está visible)
+         * @param {boolean} [opciones.simularVuelo] prueba sin dron (cámara del celular): las condiciones se calculan como
+         *   con el dron en el aire, con altura y batería buenas (CONTEXTO_EN_EL_AIRE). No cambia el registro ni manda nada.
          */
-        constructor({ videoEl, canvasDebug = null, ajustes = {}, obtenerContexto = null, miniatura = null }) {
+        constructor({ videoEl, canvasDebug = null, ajustes = {}, obtenerContexto = null, miniatura = null, simularVuelo = false }) {
             if (!videoEl) throw new Error('[Seguimiento] Se requiere un elemento <video> o <canvas>.');
             this.fuente = videoEl;
             this.canvasDebug = canvasDebug;
@@ -1274,6 +1279,7 @@ const DronSeguimiento = (() => {
             this._ajustesExtra = ajustes;
             this.ajustes = ajustesActuales(ajustes);
             this.obtenerContexto = obtenerContexto;
+            this.simularVuelo = !!simularVuelo;
             /** Registro por cuadro (detección, comando y telemetría); se reinicia al activar */
             this.registro = [];
             this._tActivacion = 0;
@@ -1512,9 +1518,10 @@ const DronSeguimiento = (() => {
                 && c.conf >= this.ajustes.confirmacionUmbral).length;
         }
 
-        /** Condiciones del control real con el contexto actual del dron (sin dron: no se cumplen). */
+        /** Condiciones del control real con el contexto actual del dron (sin dron: no se cumplen, salvo simularVuelo). */
         condiciones() {
-            const ctx = (typeof this.obtenerContexto === 'function' && this.obtenerContexto()) || {};
+            const ctx = this.simularVuelo ? CONTEXTO_EN_EL_AIRE
+                : ((typeof this.obtenerContexto === 'function' && this.obtenerContexto()) || {});
             return condicionesControlReal({ ...ctx, backend: this.vision.backend, fps: this._fps, calentando: this._calentando }, this.ajustes);
         }
 
@@ -1929,36 +1936,9 @@ const DronSeguimiento = (() => {
     // ================================================================
     const pct = v => (v >= 0 ? '+' : '') + Math.round(v * 100);
 
-    /** Lo que haría el dron, en palabras ("avanzaría, giraría a la derecha"). */
-    function describirComando(cmd) {
-        const partes = [];
-        const umbral = 0.03;
-        if (Math.abs(cmd.fb) >= umbral) partes.push(cmd.fb > 0 ? 'avanzaría' : 'retrocedería');
-        if (Math.abs(cmd.yaw) >= umbral) partes.push(cmd.yaw > 0 ? 'giraría a la derecha' : 'giraría a la izquierda');
-        if (Math.abs(cmd.ud) >= umbral) partes.push(cmd.ud > 0 ? 'subiría' : 'bajaría');
-        return partes.length ? partes.join(', ') : 'se quedaría quieto';
-    }
-
     /** Comando en números (modo técnico): valores del "rc" del Tello, de -100 a 100. */
     function comandoEnNumeros(cmd) {
         return `giro ${pct(cmd.yaw)} · altura ${pct(cmd.ud)} · avance ${pct(cmd.fb)}`;
-    }
-
-    /** Cartel de la pantalla con la cámara del celular (modo técnico): qué haría el dron. Nunca manda nada. */
-    function textoCamara(cmd, info) {
-        const que = info.objeto ? `«${info.objeto}»` : (info.nombre || 'la persona');
-        switch (info.estado) {
-            case 'buscando':
-                if (info.objeto && info.noEncuentra) return `No encuentro «${info.objeto}». Probá con más fotos o más luz.`;
-                return `Buscando ${info.objeto ? que : 'objetivo'}...`;
-            case 'confirmando': return `Confirmando ${que} (${info.confirmaciones}/${info.confirmacionVentana})`;
-            case 'siguiendo': return `Siguiendo: el dron ${describirComando(cmd)}`;
-            case 'perdiendo': return `Se está perdiendo ${que}: el dron frenaría de a poco`;
-            case 'perdido':
-                if (info.objeto && info.noEncuentra) return `No encuentro «${info.objeto}». Probá con más fotos o más luz.`;
-                return 'Objetivo perdido: el dron se quedaría quieto';
-            default: return '';
-        }
     }
 
     /**
@@ -2109,6 +2089,7 @@ const DronSeguimiento = (() => {
     Seguimiento.AJUSTES_POR_DEFECTO = AJUSTES_POR_DEFECTO;
     Seguimiento.CLAVE_AJUSTES = CLAVE_AJUSTES;
     Seguimiento.LIMITES_CONTROL_REAL = LIMITES_CONTROL_REAL;
+    Seguimiento.CONTEXTO_EN_EL_AIRE = CONTEXTO_EN_EL_AIRE;
     Seguimiento.ajustesActuales = ajustesActuales;
     Seguimiento.Controlador = Controlador;
     Seguimiento.Selector = Selector;
@@ -2128,9 +2109,7 @@ const DronSeguimiento = (() => {
     Seguimiento.validarAjustes = validarAjustes;
     Seguimiento.guardarAjustes = guardarAjustes;
     Seguimiento.restaurarAjustes = restaurarAjustes;
-    Seguimiento.textoCamara = textoCamara;
     Seguimiento.decidirSeguimiento = decidirSeguimiento;
-    Seguimiento.describirComando = describirComando;
     Seguimiento.cargarDetector = cargarDetector;
     Seguimiento.estadoCorto = estadoCorto;
     Seguimiento.textoRendimiento = textoRendimiento;

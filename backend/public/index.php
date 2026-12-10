@@ -84,6 +84,7 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
     <script src="js/dron-caras.js"></script>
     <script src="js/dron-seguimiento.js"></script>
     <script src="js/dron-seguimiento-ui.js"></script>
+    <script src="js/dron-ensayo.js"></script>
     <script src="js/dron-objetos.js"></script>
     <script src="js/dron-video.js"></script>
     <script src="js/config-dron.js"></script>
