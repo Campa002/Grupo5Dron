@@ -332,3 +332,32 @@ jobs:
           gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y archivos de la web del ESP32."
 
+  # APK de prueba de una rama sin integrar: el .apk suelto (sin .zip), para instalarlo directo en el celular.
+  # Solo al lanzar el CI a mano en una rama que no es main. Queda como "pre-release": no pasa a ser la última
+  # versión, así que no cambia Releases/latest, la página de descargas ni lo que sube docker/desplegar.sh.
+  publicar-prueba:
+    name: Publicar APK de prueba (rama sin integrar)
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: [ verificar, build-apk ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: 1. Bajar el APK del dron de este run
+        uses: actions/download-artifact@v7
+        with:
+          name: Grupo5Dron-app-debug
+          path: artefactos
+
+      - name: 2. Crear el pre-release con el .apk suelto
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir salida
+          cp artefactos/app-debug.apk salida/grupo5-dron-prueba.apk
+          gh release create "prueba-${{ github.run_number }}" salida/grupo5-dron-prueba.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Prueba (sin integrar): ${{ github.ref_name }}, run ${{ github.run_number }}" \
+            --notes "APK del dron de la rama ${{ github.ref_name }}, para probar en el celular. No es la versión oficial: la oficial sale al integrar a main."
+
