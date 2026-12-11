@@ -220,7 +220,7 @@ const DronPantallaSeguimiento = (() => {
         _ayudaObjeto() {
             const mano = (this._q('[data-rac="objeto"]').value || VALOR_MANO) === VALOR_MANO;
             this._q('[data-rac="ayuda-objeto"]').textContent = mano
-                ? 'Sigue lo que la persona tiene en la mano (una botella, un celular, una taza), aunque lo mueva.'
+                ? 'Sigue cualquier objeto que la persona tenga en la mano, aunque lo mueva. Si no lo encuentra solo, tocalo en la imagen.'
                 : 'Sigue tu objeto esté donde esté, en la mano de alguien o no.';
         }
 
