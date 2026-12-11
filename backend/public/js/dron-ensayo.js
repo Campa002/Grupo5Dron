@@ -130,6 +130,10 @@ const DronEnsayo = (() => {
             this._retomando = false;       // el paso anterior estaba retomando
             this._nAnalisis = null;
             this.fps = { n: 0, suma: 0, min: null, max: null };
+            this.fpsBuscando = { n: 0, suma: 0 };  // buscando o confirmando (con la pose, en el objeto en la mano)
+            this.fpsSiguiendo = { n: 0, suma: 0 }; // siguiendo o perdiendo
+            this.hallazgos = [];           // objeto en la mano: cómo y dónde lo encontró cada vez
+            this._hallazgo = null;
             this.tiempos = {};             // último tiempo de cada parte (ms)
             this._tUltimaMuestraFps = null;
         }
@@ -178,7 +182,18 @@ const DronEnsayo = (() => {
                 f.suma += info.fps;
                 f.min = f.min === null ? info.fps : Math.min(f.min, info.fps);
                 f.max = f.max === null ? info.fps : Math.max(f.max, info.fps);
+                const g = ['siguiendo', 'perdiendo'].includes(info.estado) ? this.fpsSiguiendo
+                    : ['buscando', 'confirmando'].includes(info.estado) ? this.fpsBuscando : null;
+                if (g) { g.n++; g.suma += info.fps; }
             }
+            if (info.hallazgo && info.hallazgo !== this._hallazgo) {
+                this._hallazgo = info.hallazgo;
+                this.hallazgos.push({ ...info.hallazgo, nombre: info.nombre });
+                if (this.hallazgos.length > 20) this.hallazgos.shift();
+            }
+            // El nombre puede llegar después (80 % varias veces seguidas): se actualiza el último
+            const ult = this.hallazgos[this.hallazgos.length - 1];
+            if (ult && info.hallazgo === this._hallazgo && info.nombre) ult.nombre = info.nombre;
             for (const [k, v] of Object.entries(info.tiempos || {})) if (v !== null && v !== undefined) this.tiempos[k] = v;
         }
 
@@ -194,6 +209,9 @@ const DronEnsayo = (() => {
                 fpsMin: f.min,
                 fpsMax: f.max,
                 muestrasFps: f.n,
+                fpsBuscando: this.fpsBuscando.n ? Math.round(this.fpsBuscando.suma / this.fpsBuscando.n * 10) / 10 : null,
+                fpsSiguiendo: this.fpsSiguiendo.n ? Math.round(this.fpsSiguiendo.suma / this.fpsSiguiendo.n * 10) / 10 : null,
+                hallazgos: this.hallazgos.map(h => ({ ...h })),
                 confirmaciones: this.confirmaciones,
                 segHastaConfirmar: this.msHastaConfirmar === null ? null : Math.round(this.msHastaConfirmar / 100) / 10,
                 segConfirmar: this.msConfirmar.map(seg),
@@ -222,6 +240,24 @@ const DronEnsayo = (() => {
     }
 
     const num = v => (v === null || v === undefined ? '-' : String(v).replace('.', ','));
+
+    /** Objeto en la mano: cómo lo encontró cada vez, con qué nombre y a qué distancia; y lo que eligió para el equipo. */
+    function lineasHallazgos(hallazgos, d) {
+        const p = d.perfil;
+        const lineas = [
+            `Objeto en la mano: manos (MoveNet) ${d.conPose ? 'sí' : 'no cargó (usa solo los recuadros de COCO)'}`
+                + (p ? ` · equipo ${p.nombre}: recorte ampliado ${p.recorte === 'siempre' ? 'siempre' : p.recorte === 'lejos' ? 'con la persona lejos' : 'con la persona lejos, un análisis sí y otro no'}` : ''),
+        ];
+        if (!hallazgos.length) return [...lineas, 'Objeto en la mano: no encontró ninguno.'];
+        lineas.push(`Objeto en la mano, encontrado ${hallazgos.length} ${hallazgos.length === 1 ? 'vez' : 'veces'}:`);
+        for (const h of hallazgos.slice(-6)) {
+            const como = h.metodo === 'tocado' ? 'tocándolo' : 'solo, por la mano';
+            const coco = h.coco ? `COCO: ${S.nombreEspanol(h.coco.clase)} ${Math.round(h.coco.score * 100)} %` : 'COCO no lo vio';
+            const dist = h.distanciaM ? ` · persona a ~${num(h.distanciaM)} m (alto ${Math.round((h.personaH || 0) * 100)} %)` : '';
+            lineas.push(`- a los ${num(h.seg)} s, ${como}: ${h.nombre || '-'} (${coco})${dist} · imagen ${h.imagen} · analizada ${h.analizada}${h.recorte ? ' · con el recorte ampliado' : ''}`);
+        }
+        return lineas;
+    }
     const lista = l => l.slice(0, 8).map(num).join(' · ') + (l.length > 8 ? ' ...' : '');
     const ms = v => (v === null || v === undefined ? '-' : `${v} ms`);
 
@@ -243,10 +279,13 @@ const DronEnsayo = (() => {
             '',
             `Duración: ${num(r.duracionS)} s`,
             `Detecciones por segundo: promedio ${num(r.fpsPromedio)} · mínimo ${num(r.fpsMin)} · máximo ${num(r.fpsMax)} (${r.muestrasFps || 0} muestras, sin el calentamiento)`,
-            `Tiempos: COCO ${ms(t.coco)} · caras ${ms(t.caras)} · huella ${ms(t.huella)} · lienzo ${ms(t.lienzo)}`,
+            `Detecciones por segundo buscando: ${r.fpsBuscando == null && r.fpsSiguiendo != null ? 'sin medir (lo encontró antes de poder medir)' : num(r.fpsBuscando)} · siguiendo: ${num(r.fpsSiguiendo)}`,
+            `Tiempos: COCO ${ms(t.coco)} · caras ${ms(t.caras)} · huella ${ms(t.huella)} · lienzo ${ms(t.lienzo)}`
+                + (d.mano ? ` · manos ${ms(t.pose)} · recorte ampliado ${ms(t.recorte)} · plantilla ${ms(t.plantilla)}` : ''),
+            ...(d.mano ? lineasHallazgos(r.hallazgos || [], d) : []),
             `Confirmó: ${r.confirmaciones || 0} ${r.confirmaciones === 1 ? 'vez' : 'veces'}${r.segHastaConfirmar !== null && r.segHastaConfirmar !== undefined ? ` · la primera a los ${num(r.segHastaConfirmar)} s` : ' · nunca'}${r.segConfirmar?.length ? ` · tardó ${lista(r.segConfirmar)} s` : ''}`,
             `Se perdió: ${r.perdidas || 0} ${r.perdidas === 1 ? 'vez' : 'veces'} · la retomó sola: ${r.retomas || 0} ${r.retomas === 1 ? 'vez' : 'veces'}${r.segRetomar?.length ? ` (tardó ${lista(r.segRetomar)} s)` : ''}`,
-            ...(r.vistosMano?.length ? ['Objeto en la mano, lo que vio COCO (veces · confianza máxima · qué hizo):',
+            ...(r.vistosMano?.length ? ['Objeto en la mano, lo que vio COCO ("Objeto": lo que encontró en una mano sin saber qué es) (veces · confianza máxima · qué hizo):',
                 ...r.vistosMano.map(v => `- ${S.nombreEspanol(v.clase)}: ${v.veces} · ${Math.round(v.confMax * 100)} % · ${v.motivos.map(m => `${m.motivo} ${m.veces}`).join(', ')}`)]
                 : (d.mano ? ['Objeto en la mano: COCO no vio ningún objeto (ni con poca confianza).'] : [])),
             `Tiempo: siguiendo ${r.pctSiguiendo ?? 0} % · buscando o confirmando ${r.pctBuscando ?? 0} % · perdido ${r.pctPerdido ?? 0} % · quieto por análisis lento ${r.pctLento ?? 0} % · se movería ${r.pctMoviendo ?? 0} %`,

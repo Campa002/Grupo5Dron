@@ -39,14 +39,18 @@ Moverse **despacio**: con un celular lento, un salto rápido de un lado al otro 
 
 Tocá **Seguir objeto**, dejá elegido **"Objeto en la mano"** y tocá **Seguir este objeto**.
 
+Sirve **cualquier objeto** (un mouse, un control remoto, un termo, una taza, una llave). Al principio la app busca las manos de la persona y mira qué tiene en ellas: la primera vez tarda un poco más (carga el modelo de las manos).
+
 | Qué hacés | Qué tiene que decir |
 |---|---|
 | Sin nada en la mano | "Quieto: buscando un objeto en la mano" |
-| Mostrás una botella o un celular a la altura de las manos | "Quieto: confirmando (n/4)" y después "Siguiendo: Botella en la mano" (o el objeto que sea) |
-| Acercás a la cámara un termo o una botella grande, delante del cuerpo | Lo toma igual ("Siguiendo: Botella en la mano") |
-| Levantás el objeto por arriba de la cabeza | Lo sigue igual (gira o sube) |
+| Mostrás un objeto a la altura del pecho, quieto, con el brazo un poco separado del cuerpo | "Quieto: confirmando (n/4)" y después "Siguiendo: Objeto desconocido" |
+| Lo seguís mostrando unos segundos | Si la app reconoce bien qué es, cambia el nombre (por ejemplo "Botella en la mano"); si no, queda "Objeto desconocido" (está bien: lo sigue igual) |
+| No lo toma solo | Tocalo en la imagen: lo empieza a seguir ese mismo objeto |
 | Movés el objeto a un costado despacio | "Giraría a la izquierda / derecha" |
-| Dejás el objeto en una mesa y te vas | Sigue el objeto (lo recuerda por cómo se ve) |
+| Lo escondés atrás de la espalda 2 o 3 s y lo volvés a mostrar | "Quieto: objetivo perdido" y después lo retoma solo |
+| Te alejás de a un paso (1 m, 2 m, 3 m...) | Anotá hasta qué distancia lo sigue encontrando (el informe dice la distancia aproximada) |
+| Lo movés rápido | Puede perderlo (la imagen sale movida); lo tiene que retomar cuando lo dejás quieto |
 
 ## 3. Mis objetos
 
@@ -64,6 +68,7 @@ Al terminar cada prueba (antes de cambiar de cámara o de salir), tocá **Copiar
 - **Tiempos** de cada parte del análisis: se ven con el modo técnico (tocá 5 veces seguidas el título de arriba) y siempre van en el informe.
 - **Si confirma** y **cuánto tarda** (el informe dice "la primera a los N s" y "tardó").
 - **Si se pierde seguido** sin que salgas de cuadro y **si te retoma solo** (el informe dice cuántas veces y cuánto tardó).
-- **Objeto en la mano que no toma:** el informe dice qué vio COCO (el detector) y por qué lo descartó ("poca confianza", "muy grande", "lejos de la persona"...). Con el modo técnico, en el video se ven todos los recuadros con nombre y porcentaje.
+- **Objeto en la mano:** el informe dice cómo lo encontró (solo, con las manos, o tocándolo), el nombre o "Objeto desconocido" con lo que creyó ver el detector y su porcentaje, la distancia aproximada y, si no lo toma, qué vio en cada mano ("mano vacía", "objeto desconocido"...). Con el modo técnico, en el video se ven las zonas de las manos (amarillo), la parte agrandada que analiza (celeste) y el recuadro que sigue (rosa).
+- **Copiar informe:** si el celular no deja copiar solo, se abre un cuadro con el texto. Tocá **Seleccionar todo** y copialo a mano, o **Compartir** (por ejemplo, a WhatsApp). La app dice claramente si se copió o no.
 - Si alguna frase no coincide con lo que hiciste (por ejemplo, dice "derecha" cuando te moviste a la izquierda de la imagen).
 - La luz del lugar (adentro, afuera, contraluz).

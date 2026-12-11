@@ -409,8 +409,7 @@ const DronPantallaSeguimiento = (() => {
             if (!r) return;
             const texto = [`Diagnóstico de la detección (${this.o.fuente === 'dron' ? 'video del dron' : 'cámara del celular'}, ${new Date().toLocaleString('es-AR')})`,
                 ...r.items.map(i => `${i.ok === false ? 'FALLA' : 'ok'} · ${i.titulo}: ${i.detalle}`), `Conclusión: ${r.conclusion}`].join('\n');
-            const ok = await DronSeguimiento.copiarTexto(texto);
-            App.mostrarToast(ok ? 'Diagnóstico copiado.' : 'No se pudo copiar.', ok ? 'exito' : 'advertencia');
+            await App.copiarTexto(texto, { titulo: 'Diagnóstico' });
         }
 
         destruir() {

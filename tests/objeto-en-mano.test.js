@@ -82,6 +82,10 @@ test('objeto en la mano: entre una botella en la mano y una silla y una taza sob
     cuadros(sel, 1, escena, 125);
     assert.equal(sel.estado, 'siguiendo');
     assert.equal(sel.objetivo.clase, 'bottle');
+    // El nombre recién con 3 detecciones seguidas de la misma clase con 80 % o más (11/12)
+    assert.equal(sel.claseMano, null, 'con 2 todavía no sabe qué es');
+    assert.equal(sel.nombre, 'Objeto desconocido');
+    cuadros(sel, 1, escena, 250);
     assert.equal(sel.claseMano, 'bottle', 'recuerda qué objeto es');
     assert.equal(sel.nombre, 'Botella en la mano');
 });
@@ -115,7 +119,8 @@ test('termo grande cerca de la cámara (cruza el cuerpo y tapa la cara): se toma
     const sel = new Seguimiento.Selector(A, { tipo: 'mano' });
     cuadros(sel, 4, [p, termo]);
     assert.equal(sel.estado, 'siguiendo');
-    assert.equal(sel.claseMano, 'bottle');
+    assert.equal(sel.claseMano, null, 'con 62 % no se lo nombra');
+    assert.equal(sel.nombre, 'Objeto desconocido');
 });
 
 test('taza grande delante del pecho que le tapa el cuerpo (la persona se ve solo hasta el pecho): se toma', () => {

@@ -83,6 +83,7 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
     <script src="libs/tfjs/tf.min.js"></script>
     <script src="libs/coco-ssd/coco-ssd.min.js"></script>
     <script src="js/dron-caras.js"></script>
+    <script src="js/dron-manos.js"></script>
     <script src="js/dron-seguimiento.js"></script>
     <script src="js/dron-seguimiento-ui.js"></script>
     <script src="js/dron-ensayo.js"></script>

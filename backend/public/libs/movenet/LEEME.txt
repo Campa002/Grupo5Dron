@@ -1,0 +1,5 @@
+MoveNet SinglePose Lightning (pose de la persona: muñecas y codos para "Objeto en la mano").
+Origen: paquete npm @vladmandic/human-models 3.0.4 (models/movenet-lightning.json y .bin), licencia MIT
+(Copyright (c) 2021 Vladimir Mandic). El modelo original es de Google (TensorFlow Hub), licencia Apache 2.0.
+Pesos en float16 (como venían). El shard se renombró a group1-shard1of1.bin (Capacitor necesita extensión)
+y se actualizó "paths" en model.json. Entrada: int32 [1, 192, 192, 3]; salida: [1, 1, 17, 3] (y, x, puntaje).

@@ -98,7 +98,7 @@ if (process.env.VERSION_RAMA) {
 
 // ESP32: sin modelos ni TensorFlow (no entran en 4 MB) y con el seguimiento apagado
 if (nombreApp === 'esp32') {
-    for (const lib of ['tfjs', 'coco-ssd', 'mobilenet', 'blazeface']) fs.rmSync(path.join(wwwDir, 'libs', lib), { recursive: true });
+    for (const lib of ['tfjs', 'coco-ssd', 'mobilenet', 'blazeface', 'movenet']) fs.rmSync(path.join(wwwDir, 'libs', lib), { recursive: true });
     fs.rmSync(path.join(wwwDir, 'sw.js'));
     const cambiar = (archivo, buscar, poner) => {
         const ruta = path.join(wwwDir, archivo);

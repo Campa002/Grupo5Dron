@@ -28,6 +28,12 @@
 const DronSeguimiento = (() => {
     'use strict';
 
+    // "Objeto en la mano" universal (pose, zonas de la mano, plantilla y nombre): dron-manos.js
+    /* global DronManos */
+    const Manos = typeof DronManos !== 'undefined' ? DronManos
+        : (typeof require === 'function' ? require('./dron-manos.js') : null);
+    const MANO_COCO_MIN = Manos ? Manos.MANO.cocoMin : 0.15;
+
     // ================================================================
     // Ajustes (los editables se guardan en el teléfono)
     // ================================================================
@@ -54,6 +60,9 @@ const DronSeguimiento = (() => {
         perdidaMinimo: 3,              // ...y con estas fallas (la mayoría) Y toleranciaPerdidaMs sin verlo se da por perdido
         manoUmbral: 0.5,               // "Objeto en la mano": confianza mínima de un candidato...
         manoVentana: 4,                // ...y detecciones seguidas del mismo objeto para confirmarlo (con 85 % o más, 2)
+        manoSeguirHuella: 0.55,        // siguiéndolo: parecido mínimo con lo confirmado cuando se lo compara (~1 s)
+        manoRetomarHuella: 0.6,        // perdido: parecido mínimo de lo que se ve (cualquier clase) para retomarlo
+        manoVolverAManoMs: 5000,       // perdido: después de esto se vuelve a buscar un objeto en la mano
         // Selector
         alturaMinimaFijar: 0.12,       // no se fija un cuerpo más chico que esto (lejano): avanzaría a fondo hacia él
         alturaMinimaCara: 0.02,        // ni una cara más chica que esto
@@ -127,6 +136,9 @@ const DronSeguimiento = (() => {
         perdidaMinimo:        { grupo: 'Reglas (como RAC)', etiqueta: 'Fallas dentro de la ventana para perderlo', unidad: '', min: 1, max: 15, paso: 1 },
         manoUmbral:           { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: confianza mínima de un candidato', unidad: '%', escala: 100, min: 0.2, max: 0.9, paso: 0.05 },
         manoVentana:          { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: detecciones seguidas para confirmarlo', unidad: '', min: 1, max: 20, paso: 1 },
+        manoSeguirHuella:     { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: parecido para seguir siéndolo', unidad: '%', escala: 100, min: 0.3, max: 0.9, paso: 0.05 },
+        manoRetomarHuella:    { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: parecido para retomarlo', unidad: '%', escala: 100, min: 0.3, max: 0.95, paso: 0.05 },
+        manoVolverAManoMs:    { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: perdido, volver a buscar la mano a los', unidad: 'ms', min: 1000, max: 15000, paso: 500 },
         alturaObjetivo:       { grupo: 'Control', etiqueta: 'Distancia objetivo: alto del cuerpo', unidad: '% del alto', escala: 100, min: 0.15, max: 0.9, paso: 0.05 },
         alturaObjetivoCara:   { grupo: 'Control', etiqueta: 'Distancia objetivo: alto de la cara', unidad: '% del alto', escala: 100, min: 0.03, max: 0.4, paso: 0.005 },
         distanciaObjetoM:     { grupo: 'Control', etiqueta: 'Distancia objetivo a un objeto', unidad: 'm', min: 1, max: 4, paso: 0.25 },
@@ -639,9 +651,11 @@ const DronSeguimiento = (() => {
     // ================================================================
     // Selector de objetivo (puro), con las reglas de RAC
     // Qué se busca (meta): {tipo:'persona'} | {tipo:'mano'} | {tipo:'clase', clase:'bottle'} | {tipo:'mio', nombre:'Taza'}
-    //  - 'mano' (objeto en la mano): se confirma un objeto que alguien tiene en la mano (objetosEnMano). Una vez
-    //    confirmado se recuerda su clase y su huella (MobileNet, la pone el orquestador con recordarHuella): desde
-    //    ahí se lo sigue aunque se mueva y, si se pierde, se lo vuelve a buscar en cualquier lugar por la huella.
+    //  - 'mano' (objeto en la mano, CUALQUIER objeto): se confirma un objeto que alguien tiene en la mano (los
+    //    candidatos marcados `enMano` por la pose, dron-manos.js; sin pose, objetosEnMano). Una vez fijado se lo sigue
+    //    con lo que le pase el orquestador (plantilla y COCO de cualquier clase) y su huella (MobileNet,
+    //    recordarHuella); si se pierde, se lo retoma por el parecido. El nombre es el de COCO solo con 80 % y la
+    //    misma clase varias veces seguidas (claseMano); si no, "Objeto desconocido".
     // Estados: 'buscando' → 'confirmando' (n/3) → 'siguiendo' <-> 'perdiendo' → 'perdido' → (retoma) 'siguiendo'
     // Reglas (decisiones de Luciano del 10/12; antes: 8 seguidas de 75 %, perdido con 3 de 5 y sin retomar pasados 5 s):
     //  - Una detección CUENTA si su confianza es de 75 % o más (en "Mis objetos", el parecido con las fotos; en
@@ -678,7 +692,10 @@ const DronSeguimiento = (() => {
             this._perdido = false;
             this._ultimaVerificacion = 0;
             this._tSinCoincidencia = null;
-            this.claseMano = null;         // "Objeto en la mano": la clase del objeto confirmado
+            this.claseMano = null;         // "Objeto en la mano": la clase segura (80 % varias veces); null = desconocido
+            this.fijado = false;           // "Objeto en la mano": ya se eligió el objeto (confirmado o tocado)
+            this.metodo = null;            // cómo se lo encontró: 'mano' (solo, por la mano) o 'tocado'
+            this.historialNombre = [];     // últimas detecciones de COCO del objeto {clase, score} (para el nombre)
             this.huellasMano = [];         // y sus huellas (como mucho 5)
             this.candidatoFijado = null;   // el candidato con el que se confirmó (para sacarle la huella)
             this._altas = 0;               // detecciones seguidas de alta confianza (85 % o más) del mismo candidato
@@ -691,7 +708,10 @@ const DronSeguimiento = (() => {
         /** Nombre del objetivo para mostrar. */
         get nombre() {
             if (this.meta.tipo === 'mio') return this.meta.nombre;
-            if (this.meta.tipo === 'mano') return this.claseMano ? `${nombreEspanol(this.claseMano)} en la mano` : 'Objeto en la mano';
+            if (this.meta.tipo === 'mano') {
+                if (!this.fijado) return 'Objeto en la mano';
+                return this.claseMano ? `${nombreEspanol(this.claseMano)} en la mano` : 'Objeto desconocido';
+            }
             if (this.meta.tipo === 'clase') return nombreEspanol(this.meta.clase);
             return 'Persona';
         }
@@ -699,13 +719,24 @@ const DronSeguimiento = (() => {
         _coincide(c) {
             if (this.meta.tipo === 'persona') return c.clase === 'person';
             if (this.meta.tipo === 'clase') return c.clase === this.meta.clase;
-            if (this.meta.tipo === 'mano') return this.claseMano ? c.clase === this.claseMano : c.tipo === 'objeto';
+            if (this.meta.tipo === 'mano') return c.tipo === 'objeto';
             return true; // "Mis objetos": cualquier clase; decide el parecido
         }
 
         /** "Objeto en la mano" ya confirmado y con huella: se lo reconoce por el parecido con lo que se vio. */
         get _manoConHuella() {
-            return this.meta.tipo === 'mano' && !!this.claseMano && this.huellasMano.length > 0;
+            return this.meta.tipo === 'mano' && this.fijado && this.huellasMano.length > 0;
+        }
+
+        /**
+         * "Objeto en la mano": anota lo que dijo COCO del objeto (clase null = no lo vio). El nombre queda cuando
+         * hay 3 seguidas de la misma clase con 80 % o más; una vez nombrado, no cambia.
+         */
+        anotarNombre(clase, score) {
+            if (this.meta.tipo !== 'mano') return;
+            this.historialNombre.push({ clase: clase && clase !== 'objeto' ? clase : null, score: score || 0 });
+            if (this.historialNombre.length > 6) this.historialNombre.shift();
+            if (!this.claseMano && Manos) this.claseMano = Manos.claseSegura(this.historialNombre);
         }
 
         /** Guarda una huella del objeto en la mano (la primera al confirmarlo; después, otras vistas, hasta 5). */
@@ -728,12 +759,13 @@ const DronSeguimiento = (() => {
 
         /** Confianza mínima para que un candidato se tenga en cuenta. */
         get _umbralMinimo() {
-            return this.meta.tipo === 'mano' ? Math.min(this.a.umbralConfianza, this.a.manoUmbral) : this.a.umbralConfianza;
+            if (this.meta.tipo === 'mano') return this.fijado ? MANO_COCO_MIN : Math.min(this.a.umbralConfianza, this.a.manoUmbral);
+            return this.a.umbralConfianza;
         }
 
         /** Detecciones seguidas (entre 75 % y 85 %) para confirmar: lo que se muestra como "n/3". */
         get confirmacionNecesaria() {
-            const normal = this.meta.tipo === 'mano' && !this.claseMano ? this.a.manoVentana : this.a.confirmacionVentana;
+            const normal = this.meta.tipo === 'mano' && !this.fijado ? this.a.manoVentana : this.a.confirmacionVentana;
             return this._perdido ? Math.min(this.a.retomarVentana, normal) : normal;
         }
 
@@ -755,10 +787,14 @@ const DronSeguimiento = (() => {
         _validos(candidatos) {
             const todos = candidatos.filter(c => c.w > 0 && c.h > 0).map(normalizarCandidato);
             let validos = todos.filter(c => this._coincide(c) && (this.meta.tipo === 'mio' || c.conf >= this._umbralMinimo));
-            if (this.meta.tipo === 'mano' && !this.claseMano) {
-                // Antes de confirmar: solo los objetos que alguien tiene en la mano
-                const enMano = new Set(objetosEnMano(todos, this.a).map(r => r.objeto));
-                validos = validos.filter(c => enMano.has(c));
+            if (this.meta.tipo === 'mano' && !this.fijado) {
+                // Antes de confirmar: solo los objetos que alguien tiene en la mano (los marcó la pose o, sin pose,
+                // la regla de los recuadros de COCO)
+                if (todos.some(c => 'enMano' in c)) validos = validos.filter(c => c.enMano);
+                else {
+                    const enMano = new Set(objetosEnMano(todos, this.a).map(r => r.objeto));
+                    validos = validos.filter(c => enMano.has(c));
+                }
             }
             return validos;
         }
@@ -802,6 +838,24 @@ const DronSeguimiento = (() => {
         }
 
         /** Tocaron un recuadro: se empieza a confirmar ese (olvida el objetivo anterior). */
+        /**
+         * Tocaron un objeto con "Objeto en la mano": queda elegido en el acto (no hay nada que confirmar: puede ser
+         * algo que COCO no conoce). El orquestador le saca la plantilla y la huella en el próximo análisis.
+         * @param {{x,y,w,h, clase?:string, score?:number}} b recuadro normalizado
+         */
+        fijarTocado(b, t) {
+            const c = normalizarCandidato({ ...b, clase: b.clase || 'objeto', score: Math.max(b.score || 0, 0.99), tipo: 'objeto' });
+            this.semilla = null;
+            this._perdido = false;
+            this.historialNombre = [];
+            this.claseMano = null;
+            this.huellasMano = [];
+            this.fijado = true;
+            this.metodo = 'tocado';
+            if (b.clase && b.clase !== 'objeto') this.anotarNombre(b.clase, b.score);
+            this._fijar(c, t, null, 0);
+        }
+
         sembrar(punto) {
             this.semilla = punto;
             this.estado = 'buscando';
@@ -860,9 +914,11 @@ const DronSeguimiento = (() => {
 
         _buscar(validos, t) {
             const elegibles = validos.filter(c => this._tamanoOk(c));
-            let cuentan = elegibles.filter(c => (this._conf(c) ?? -1) >= (this.meta.tipo === 'mio' ? this.a.confirmacionUmbral : this._umbralCuenta));
-            // El objeto en la mano ya confirmado (y perdido): solo cuenta lo que se le parece
-            if (this._manoConHuella) cuentan = cuentan.filter(c => typeof c.sim === 'number' && c.sim >= this.a.confirmacionUmbral);
+            // El objeto en la mano ya fijado (y perdido): cuenta lo que se le parece, de cualquier clase y aunque
+            // COCO lo vea con poca confianza (un control remoto que COCO llama "celular" con 64 %)
+            let cuentan = this._manoConHuella
+                ? elegibles.filter(c => typeof c.sim === 'number' && c.sim >= this.a.manoRetomarHuella)
+                : elegibles.filter(c => (this._conf(c) ?? -1) >= (this.meta.tipo === 'mio' ? this.a.confirmacionUmbral : this._umbralCuenta));
             if (this._retomaPorPosicion) cuentan = this._paraRetomar(cuentan, t);
 
             if (this.meta.tipo === 'mio') {
@@ -889,6 +945,10 @@ const DronSeguimiento = (() => {
             if (!c) { sinCandidato(); return; }
 
             const mismo = this._previo && this._costo(this._previo, c) <= this.a.costoMaxAsociacion;
+            if (this.meta.tipo === 'mano' && !this.fijado) {
+                if (!mismo) this.historialNombre = [];
+                this.anotarNombre(c.cocoClase ?? (c.fuente ? null : c.clase), c.cocoScore ?? c.conf);
+            }
             this.confirmaciones = mismo ? this.confirmaciones + 1 : 1;
             const alta = (this._conf(c) ?? 0) >= this.a.confirmacionAlta;
             this._altas = alta ? (mismo ? this._altas + 1 : 1) : 0;
@@ -912,7 +972,10 @@ const DronSeguimiento = (() => {
         _fijar(c, t, previo, dt) {
             if (this._perdido) this.retomadas++;
             else this.confirmadas++;
-            if (this.meta.tipo === 'mano' && !this.claseMano) this.claseMano = c.clase;
+            if (this.meta.tipo === 'mano' && !this.fijado) {
+                this.fijado = true;
+                this.metodo = this.metodo || 'mano';
+            }
             this.candidatoFijado = c;
             const vx = previo && dt > 0 && previo.tipo === c.tipo ? (c.cx - previo.cx) / dt : 0;
             const vy = previo && dt > 0 && previo.tipo === c.tipo ? (c.cy - previo.cy) / dt : 0;
@@ -930,7 +993,9 @@ const DronSeguimiento = (() => {
         }
 
         _seguir(validos, t) {
-            const c = this._mejor(this._prevista(t), validos, this.a.costoMaxAsociacion);
+            // Objeto en la mano: lo que encontró la plantilla ya es el mismo objeto (aunque se haya movido mucho)
+            const c = (this.meta.tipo === 'mano' && validos.find(v => v.fuente === 'plantilla'))
+                || this._mejor(this._prevista(t), validos, this.a.costoMaxAsociacion);
             let acierto;
             if (this.meta.tipo === 'mio') {
                 // Entre re-verificaciones se lo sigue por posición; cuando se lo compara, cuenta el parecido
@@ -945,8 +1010,9 @@ const DronSeguimiento = (() => {
                 acierto = !!c && c.conf >= this.a.manoUmbral;
                 if (c && typeof c.sim === 'number') {
                     this._ultimaVerificacion = t;
-                    acierto = acierto && c.sim >= this.a.confirmacionUmbral;
+                    acierto = acierto && c.sim >= this.a.manoSeguirHuella;
                 }
+                if (acierto && (c.cocoClase || (!c.fuente && c.clase !== 'objeto'))) this.anotarNombre(c.cocoClase || c.clase, c.cocoScore ?? c.conf);
             } else {
                 acierto = !!c && c.conf >= this.a.confirmacionUmbral;
             }
@@ -1020,13 +1086,16 @@ const DronSeguimiento = (() => {
             const validos = candidatos
                 .map((c, i) => ({ ...normalizarCandidato(c), i }))
                 .filter(c => c.conf >= this._umbralMinimo && c.w > 0 && c.h > 0)
-                .filter(c => this.meta.tipo !== 'mano' || c.clase === this.claseMano);
+                .filter(c => this.meta.tipo !== 'mano' || c.tipo === 'objeto');
             if (this.estado === 'siguiendo' || this.estado === 'perdiendo') {
                 if (t - this._ultimaVerificacion < this.a.reverificarMs) return [];
-                const c = this._mejor(this._prevista(t), validos, this.a.costoMaxAsociacion);
+                const c = (this.meta.tipo === 'mano' && validos.find(v => v.fuente === 'plantilla'))
+                    || this._mejor(this._prevista(t), validos, this.a.costoMaxAsociacion);
                 return c ? [c.i] : [];
             }
-            return validos.sort((x, y) => y.conf - x.conf).slice(0, this.a.maxComparar).map(c => c.i);
+            // Buscando: los de más confianza (en el objeto en la mano, primero lo que encontró la plantilla)
+            const orden = c => (c.fuente === 'plantilla' ? 2 : c.conf);
+            return validos.sort((x, y) => orden(y) - orden(x)).slice(0, this.a.maxComparar + (this.meta.tipo === 'mano' ? 1 : 0)).map(c => c.i);
         }
     }
 
@@ -1228,6 +1297,28 @@ const DronSeguimiento = (() => {
     // Puntaje mínimo de lo que devuelve el detector: bajo, para mostrar TODO en la miniatura y en el diagnóstico.
     // Las reglas (75 %) se aplican después y no cambian.
     const PUNTAJE_MINIMO_CRUDO = 0.1;
+
+    /**
+     * Nombre de un candidato a objeto en la mano: el de COCO solo con 80 % o más; si no, "Objeto desconocido"
+     * (un mouse que COCO ve como "celular" con 62 % no se llama "Celular").
+     */
+    function nombreEnMano(c) {
+        if (c.fuente === 'desconocido') return 'Objeto desconocido';
+        const clase = c.cocoClase || c.clase;
+        const score = c.cocoScore ?? c.conf ?? c.score ?? 0;
+        return clase && clase !== 'objeto' && score >= (Manos ? Manos.MANO.nombreMinimo : 0.8) ? nombreEspanol(clase) : 'Objeto desconocido';
+    }
+
+    /** Recuadro normalizado a la imagen original → [x, y, w, h] en píxeles del lienzo analizado (para la huella). */
+    function bboxEnLienzo(b, m) {
+        return [m.dx + b.x * m.dw, m.dy + b.y * m.dh, b.w * m.dw, b.h * m.dh];
+    }
+
+    /** Lo mismo como {x, y, w, h} (para la plantilla). */
+    function bboxEnLienzoObj(b, m) {
+        const [x, y, w, h] = bboxEnLienzo(b, m);
+        return { x, y, w, h };
+    }
 
     // ================================================================
     // Detección con COCO-SSD sin el paso final de la librería (11/12)
@@ -1544,7 +1635,7 @@ const DronSeguimiento = (() => {
             this._timerControl = null;
             this._estadoAnterior = 'apagado';
             this._msInferencia = null;   // EMA del tiempo de inferencia
-            this._tiempos = { lienzo: null, coco: null, caras: null, huella: null }; // EMA de cada parte (ms)
+            this._tiempos = { lienzo: null, coco: null, caras: null, huella: null, pose: null, recorte: null, plantilla: null }; // EMA de cada parte (ms)
             this._calentando = true;
             this._tFinCalentamiento = 0;
             this._nAnalisis = 0;
@@ -1560,6 +1651,10 @@ const DronSeguimiento = (() => {
             /** Objeto de "Mis objetos" a seguir ({id, nombre, huellas}); null = una persona (o lo tocado) */
             this.objeto = null;
             this._conHuellas = false;    // "Objeto en la mano": MobileNet cargado (para la huella del objeto)
+            this._conPose = false;       // "Objeto en la mano": MoveNet cargado (para ubicar las manos)
+            this._mano = {};             // "Objeto en la mano": plantilla, zonas, recorte ampliado y recuadro de la plantilla
+            this._hallazgo = null;       // cómo y dónde encontró el objeto (para el informe)
+            this._perfil = null;         // perfil del equipo (rápido, medio, lento): lo elige al terminar el calentamiento
             /** Lo elegido ({tipo:'mano'}) o tocando un recuadro ({tipo:'persona'} o {tipo:'clase', clase}); null = una persona */
             this._metaTocada = null;
         }
@@ -1604,9 +1699,7 @@ const DronSeguimiento = (() => {
             this.objeto = null;
             if (meta?.tipo === 'mano') {
                 // La huella (para no confundirlo con otro parecido) usa MobileNet; sin él, lo sigue por la clase
-                if (typeof DronObjetos !== 'undefined') {
-                    try { await DronObjetos.cargarModelo(); this._conHuellas = true; } catch (_) { this._conHuellas = false; }
-                }
+                await this.precargarMano();
                 this._metaTocada = { tipo: 'mano' };
                 return { ok: true };
             }
@@ -1621,6 +1714,24 @@ const DronSeguimiento = (() => {
          */
         elegirEnPunto(x, y) {
             if (!this.activo || !this.seguidor) return { ok: false };
+            if (this._meta().tipo === 'mano' && Manos && this.vision.fuenteW) {
+                // Objeto en la mano: el recuadro de COCO tocado o una zona alrededor; queda elegido en el acto
+                const b = Manos.eleccionEnPunto(this._crudos, x, y, this.vision.fuenteW, this.vision.fuenteH, NO_EN_LA_MANO);
+                const anterior = this.seguidor.selector;
+                const selector = new Selector(this.ajustes, this._meta());
+                selector.confirmadas = anterior.confirmadas;
+                selector.retomadas = anterior.retomadas;
+                selector.fijarTocado({ ...b, bbox: this.vision.marco ? bboxEnLienzo(b, this.vision.marco) : null }, performance.now());
+                this.seguidor = new Seguidor(this.ajustes, selector);
+                const duena = this._crudos.filter(d => d.clase === 'person' && x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h)
+                    .sort((p1, p2) => p2.h - p1.h)[0];
+                selector.candidatoFijado = { ...selector.candidatoFijado, personaH: duena ? duena.h : null, fuente: b.fuente,
+                    cocoClase: b.fuente === 'coco' ? b.clase : undefined, cocoScore: b.fuente === 'coco' ? b.score : undefined };
+                this._mano = { tocadoPendiente: true };
+                this._hallazgo = null;
+                this._estadoAnterior = 'buscando';
+                return { ok: true, nombre: b.fuente === 'coco' && b.score >= Manos.MANO.nombreMinimo ? nombreEspanol(b.clase) : 'Objeto desconocido' };
+            }
             const visibles = this._ultimosCandidatos.filter(c => c.conf >= this.ajustes.umbralConfianza);
             const c = Selector.enPunto(visibles.map(normalizarCandidato), { x, y });
             if (!c) return { ok: false };
@@ -1630,6 +1741,20 @@ const DronSeguimiento = (() => {
             this.seguidor = new Seguidor(this.ajustes, selector);
             this._estadoAnterior = 'buscando';
             return { ok: true, nombre: selector.nombre };
+        }
+
+        /**
+         * Carga los modelos del objeto en la mano (MobileNet para la huella y MoveNet para las manos). La cabina lo
+         * llama en el piso, después de cargar los demás: así tocar "Seguir objeto" en el aire no frena la pantalla.
+         */
+        async precargarMano() {
+            if (typeof DronObjetos !== 'undefined' && !this._conHuellas) {
+                try { await DronObjetos.cargarModelo(); this._conHuellas = true; } catch (_) { this._conHuellas = false; }
+            }
+            if (Manos && !this._conPose) {
+                try { await Manos.cargar(); this._conPose = true; } catch (_) { this._conPose = false; }
+            }
+            return { huella: this._conHuellas, pose: this._conPose };
         }
 
         /** true mientras se cargan y se calientan los modelos. */
@@ -1668,6 +1793,9 @@ const DronSeguimiento = (() => {
             // Los ajustes se releen al activar: lo que se cambie en Config. del dron vale desde la próxima activación
             this.ajustes = ajustesActuales(this._ajustesExtra);
             if (this._liviano) this.ajustes.anchoAnalisis = Math.min(this.ajustes.anchoAnalisis, this.ajustes.anchoAnalisisLiviano);
+            this._aplicarPerfil();
+            this._mano = {};
+            this._hallazgo = null;
             this.vision.a = this.ajustes;
             this.seguidor = new Seguidor(this.ajustes, new Selector(this.ajustes, this._meta()));
             this.registro = [];
@@ -1731,6 +1859,12 @@ const DronSeguimiento = (() => {
                 analisis: this._analisis(),
                 objeto: this.objeto ? this.objeto.nombre : null,
                 mano: this._meta().tipo === 'mano',
+                // Objeto en la mano: cómo se lo encontró y la pose (si cargó)
+                metodo: s?.metodo || null,
+                hallazgo: this._hallazgo,
+                conPose: this._conPose,
+                plantillaNcc: this._mano?.ncc ?? null,
+                perfil: this._perfil,
                 noEncuentra: !!s?.noEncuentra,
                 condiciones: this.condiciones(),
                 imagen: this._infoImagen(),
@@ -1769,6 +1903,7 @@ const DronSeguimiento = (() => {
             const meta = this._meta();
             if (meta.tipo === 'mano') {
                 const s = this.seguidor?.selector;
+                if (this._conPose && Manos) return candidatos.filter(c => c.enMano || c.fuente === 'plantilla').length;
                 if (s?.claseMano) return candidatos.filter(c => c.clase === s.claseMano && c.conf >= this.ajustes.manoUmbral).length;
                 return objetosEnMano(candidatos.map(normalizarCandidato), this.ajustes).length;
             }
@@ -1871,9 +2006,17 @@ const DronSeguimiento = (() => {
                         caras = r.caras || proyectarCaras(this._carasPrevias?.caras, this._carasPrevias?.personas, personas);
                         if (!r.caras) this._carasPrevias = { caras, personas };
                     }
-                    const candidatos = combinarPersonas(detecciones, caras, this.ajustes);
+                    let candidatos;
+                    const manoUniversal = meta.tipo === 'mano' && this._conPose && Manos;
                     this._crudos = r.detecciones;
-                    this._ultimaMano = meta.tipo === 'mano' ? this._vistosEnMano(candidatos) : null;
+                    if (manoUniversal) {
+                        candidatos = await this._candidatosMano(r, t);
+                        if (!this._vigente(ciclo)) return;
+                    } else {
+                        candidatos = combinarPersonas(detecciones, caras, this.ajustes);
+                        this._ultimaMano = meta.tipo === 'mano' ? this._vistosEnMano(candidatos) : null;
+                    }
+                    const fijadoAntes = !!this.seguidor.selector.fijado;
                     const comparar = this.objeto || (meta.tipo === 'mano' && this._conHuellas);
                     if (comparar) await this._compararConObjeto(candidatos);
                     if (!this._vigente(ciclo)) return;
@@ -1881,6 +2024,7 @@ const DronSeguimiento = (() => {
                     this.seguidor.procesarDeteccion(candidatos, comparar ? performance.now() : t);
                     if (meta.tipo === 'mano' && this._conHuellas) await this._huellaDelObjetoEnMano();
                     if (!this._vigente(ciclo)) return;
+                    if (manoUniversal) this._despuesDeMano(fijadoAntes, t);
                     this._dibujar(candidatos);
                     this._dibujarMiniatura(r.crudos, caras);
                 } else {
@@ -1889,7 +2033,9 @@ const DronSeguimiento = (() => {
                     this._limpiarDebug();
                 }
                 this._registrar(t, r);
-                this._medirVelocidad(t);
+                // Mientras busca el objeto en la mano (con la pose) el análisis es más lento: no cuenta para pasar a
+                // la imagen chica (al seguirlo ya no corre la pose)
+                this._medirVelocidad(t, meta.tipo === 'mano' && !this.seguidor.selector.fijado);
             } catch (e) {
                 console.warn('[Seguimiento] Error en la detección:', e?.message || e);
             } finally {
@@ -1906,6 +2052,227 @@ const DronSeguimiento = (() => {
 
         _vigente(ciclo) {
             return this.activo && ciclo === this._ciclo;
+        }
+
+        /**
+         * Perfil del equipo: en los rápidos, las caras más seguido (solo si no se cambiaron a mano en Configuración).
+         * En los medios y lentos no cambia nada de "Seguir persona".
+         */
+        _aplicarPerfil() {
+            const p = this._perfil;
+            if (!p) return;
+            const def = AJUSTES_POR_DEFECTO;
+            if (p.carasCada && this.ajustes.carasCada === def.carasCada) this.ajustes.carasCada = p.carasCada;
+            if (p.carasCadaSiguiendo && this.ajustes.carasCadaSiguiendo === def.carasCadaSiguiendo) this.ajustes.carasCadaSiguiendo = p.carasCadaSiguiendo;
+        }
+
+        /** Grises del lienzo analizado (para la plantilla). */
+        _grises() {
+            const c = this.vision.canvas;
+            const img = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
+            return Manos.grises(img);
+        }
+
+        /**
+         * "Objeto en la mano" con la pose: los candidatos de este análisis.
+         * - Sin objeto elegido: la pose de la persona, las zonas de las manos y lo que hay en ellas (COCO de
+         *   cualquier clase o lo desconocido); con la persona lejos, COCO también en un recorte ampliado de las manos.
+         * - Elegido: la plantilla cerca de donde estaba (sin pose) y lo que ve COCO ahí (para el nombre).
+         * - Perdido: la plantilla en toda la imagen y lo que ve COCO de cualquier clase (se compara por la huella);
+         *   pasado manoVolverAManoMs, vuelve a buscar un objeto en la mano.
+         */
+        async _candidatosMano(r, t) {
+            let s = this.seguidor.selector;
+            if (s.fijado && s.estado === 'perdido' && t - s.perdidoDesde >= this.ajustes.manoVolverAManoMs) {
+                const nuevo = new Selector(this.ajustes, this._meta());
+                nuevo.confirmadas = s.confirmadas;
+                nuevo.retomadas = s.retomadas;
+                nuevo.toleranciaMinMs = s.toleranciaMinMs;
+                this.seguidor = new Seguidor(this.ajustes, nuevo);
+                this._mano = {};
+                s = nuevo;
+            }
+            return s.fijado ? this._candidatosObjetoElegido(r, s) : this._candidatosBuscandoMano(r);
+        }
+
+        _candidatosObjetoElegido(r, s) {
+            const M = this._mano;
+            const m = this.vision.marco;
+            const MANO = Manos.MANO;
+            M.zonas = [];
+            M.recorte = null;
+            M.caja = null;
+            M.ncc = null;
+            const objetos = r.detecciones.filter(d => d.clase !== 'person' && !NO_EN_LA_MANO.has(d.clase) && d.score >= MANO.cocoMin);
+            const perdido = s.estado === 'perdido';
+            const ref = s.objetivo || s.ultimaPosicion;
+            const out = [];
+            // Recién tocado: la plantilla sale de este mismo cuadro
+            if (!M.tpl && s.objetivo && m) {
+                const ob = s.objetivo;
+                M.tplOrig = Manos.plantilla(this._grises(), bboxEnLienzoObj({ x: ob.cx - ob.w / 2, y: ob.cy - ob.h / 2, w: ob.w, h: ob.h }, m));
+                M.tpl = M.tplOrig;
+            }
+            let porPlantilla = null;
+            if (M.tpl && ref && m) {
+                const t0 = performance.now();
+                const g = this._grises();
+                const previa = bboxEnLienzoObj({ x: ref.cx - ref.w / 2, y: ref.cy - ref.h / 2, w: ref.w, h: ref.h }, m);
+                const enc = Manos.buscarPlantilla(g, [M.tpl, M.tplOrig], previa, perdido ? { global: true } : { radio: 1.5 });
+                this._medirTiempos({ plantilla: performance.now() - t0 });
+                M.ncc = enc ? Math.round(enc.ncc * 100) / 100 : null;
+                if (enc && enc.ncc >= MANO.plantillaMin) {
+                    const caja = recuadroEnFuente([enc.caja.x, enc.caja.y, enc.caja.w, enc.caja.h], m);
+                    // Si COCO ve algo en el mismo lugar, su recuadro (mejor tamaño) y su clase (para el nombre)
+                    const coco = objetos.filter(d => Manos.iou(d, caja) >= 0.4).sort((x, y) => y.score - x.score)[0];
+                    const b = coco || caja;
+                    const conf = Math.max(enc.ncc, coco ? coco.score : 0);
+                    porPlantilla = { clase: s.claseMano || 'objeto', score: conf, conf, x: b.x, y: b.y, w: b.w, h: b.h, tipo: 'objeto',
+                        fuente: 'plantilla', ncc: enc.ncc, cocoClase: coco?.clase, cocoScore: coco?.score, bbox: bboxEnLienzo(b, m) };
+                    out.push(porPlantilla);
+                    M.caja = caja;
+                    M.nccEnc = enc.ncc;
+                }
+            }
+            if (perdido || !porPlantilla) {
+                // Lo que ve COCO, de cualquier clase (un control remoto que llama "celular"): se compara por la huella
+                for (const d of objetos.slice().sort((x, y) => y.score - x.score).slice(0, 4)) {
+                    if (porPlantilla && Manos.iou(d, porPlantilla) >= 0.3) continue;
+                    out.push({ ...d, tipo: 'objeto', conf: d.score, fuente: 'coco', cocoClase: d.clase, cocoScore: d.score });
+                }
+            }
+            this._ultimaMano = [
+                ...(porPlantilla ? [{ clase: 'objeto', conf: porPlantilla.ncc, x: porPlantilla.x, y: porPlantilla.y, motivo: 'el objeto (por su forma)' }] : []),
+                ...objetos.map(d => ({ clase: d.clase, conf: d.score, x: d.x, y: d.y,
+                    motivo: porPlantilla && Manos.iou(d, porPlantilla) >= 0.4 ? 'el objeto elegido' : perdido ? 'se compara con el objeto' : 'otro objeto' })),
+            ];
+            return out;
+        }
+
+        async _candidatosBuscandoMano(r) {
+            const M = this._mano;
+            const m = this.vision.marco;
+            const fw = this.vision.fuenteW;
+            const fh = this.vision.fuenteH;
+            const a = this.ajustes;
+            M.zonas = [];
+            M.recorte = null;
+            M.caja = null;
+            M.persona = null;
+            const personas = r.detecciones.filter(d => d.clase === 'person' && d.score >= a.umbralConfianza);
+            // Si la pose no ve las manos: la regla de los recuadros de COCO de antes
+            const porReglaVieja = () => objetosEnMano(r.detecciones.map(d => normalizarCandidato(d)), a)
+                .map(e => ({ ...e.objeto, enMano: true, fuente: 'coco', cocoClase: e.objeto.clase, cocoScore: e.objeto.conf }));
+            const p = Manos.personaPrincipal(personas);
+            const vistos = [];
+            if (!p) {
+                this._ultimaMano = r.detecciones.filter(d => d.clase !== 'person').map(d => ({ clase: d.clase, conf: d.score, x: d.x, y: d.y, motivo: MOTIVOS_MANO.sinPersona }));
+                return [];
+            }
+            M.persona = p;
+            const L = Manos.LADO_RECORTE;
+            const rec = Manos.recortePersona(p, fw, fh);
+            this._lienzoPersona = this._lienzoPersona || document.createElement('canvas');
+            const ctx = Manos.dibujarRecorte(this.fuente, rec, this._lienzoPersona, L);
+            const t0 = performance.now();
+            const k = L / rec.lado;
+            const enImg = b => ({ x: (b.x * fw - rec.x) * k, y: (b.y * fh - rec.y) * k, w: b.w * fw * k, h: b.h * fh * k });
+            this._lienzoPose = this._lienzoPose || document.createElement('canvas');
+            const salida = await Manos.pose(Manos.soloPersona(this._lienzoPersona, this._lienzoPose, enImg(p)));
+            const kp = Manos.puntosEnFuente(salida, rec, fw, fh);
+            const zonas = Manos.zonasDeMano(kp, p, fw, fh);
+            M.kp = kp;
+            M.zonas = zonas;
+            this._medirTiempos({ pose: performance.now() - t0 });
+            let cands = [];
+            let dets = r.detecciones;
+            if (zonas.length) {
+                // Píxeles de las zonas (en el recorte de la persona): ¿hay algo que no sea piel, manga, ropa ni fondo?
+                const img = ctx.getImageData(0, 0, L, L);
+                const kpImg = kp.map(q => ({ x: (q.x * fw - rec.x) * k, y: (q.y * fh - rec.y) * k, p: q.p }));
+                const refs = Manos.referencias(img, kpImg, enImg(p));
+                const pixeles = zonas.map(z => {
+                    const res = Manos.analizarZona(img, enImg(z), { ...refs, manga: z.lado === 'izquierda' ? refs.manga : refs.mangaD });
+                    const c = res.caja;
+                    return { ...res, caja: c ? { x: (c.x / k + rec.x) / fw, y: (c.y / k + rec.y) / fh, w: c.w / k / fw, h: c.h / k / fh } : null };
+                });
+                // Persona lejos (o equipo rápido): COCO también en un recorte ampliado de las manos (los objetos chicos
+                // se ven con más píxeles). En los equipos lentos, un análisis sí y otro no.
+                const perfil = this._perfil?.recorte || 'lejos';
+                const lejos = p.h < Manos.MANO.recorteAlto;
+                const usarRecorte = perfil === 'siempre' || (lejos && (perfil === 'lejos' || this._nAnalisis % 2 === 0));
+                if (usarRecorte) {
+                    const t1 = performance.now();
+                    const rz = Manos.recorteDeZonas(zonas, fw, fh);
+                    this._lienzoZoom = this._lienzoZoom || document.createElement('canvas');
+                    Manos.dibujarRecorte(this.fuente, rz, this._lienzoZoom, 320);
+                    const preds = await detectarCoco(this.vision.modelo, this._lienzoZoom, { minScore: PUNTAJE_MINIMO_CRUDO });
+                    dets = dets.concat(Manos.deRecorte(preds, rz, 320, fw, fh));
+                    M.recorte = { x: rz.x / fw, y: rz.y / fh, w: rz.lado / fw, h: rz.lado / fh };
+                    this._medirTiempos({ recorte: performance.now() - t1 });
+                }
+                const porZona = Manos.objetosEnZonas(dets, zonas, p, NO_EN_LA_MANO);
+                cands = Manos.candidatosDeMano(zonas, porZona, pixeles);
+                cands.forEach(c => { c.recorte = !!M.recorte; c.personaH = p.h; });
+                zonas.forEach((z, i) => {
+                    const c = cands.find(x => x.zona === z);
+                    if (!c) vistos.push({ clase: 'mano', conf: z.p, x: z.x, y: z.y, motivo: `mano ${z.lado} vacía (mancha ${Math.round(pixeles[i].mancha * 100)} %)` });
+                    else if (c.fuente === 'desconocido') vistos.push({ clase: 'objeto', conf: c.conf, x: c.x, y: c.y, motivo: `objeto desconocido en la mano ${z.lado} (mancha ${Math.round(pixeles[i].mancha * 100)} %)` });
+                });
+            }
+            // Si la pose no vio ninguna mano: la regla de los recuadros de antes (PR #14)
+            if (!zonas.length) for (const v of porReglaVieja()) cands.push({ ...v, personaH: p.h });
+            const usados = new Set(cands.filter(c => c.fuente === 'coco').map(c => `${c.cocoClase}|${Math.round(c.x * 1000)}|${Math.round(c.y * 1000)}`));
+            for (const d of dets) {
+                if (d.clase === 'person') continue;
+                const motivo = usados.has(`${d.clase}|${Math.round(d.x * 1000)}|${Math.round(d.y * 1000)}`) ? 'en la mano'
+                    : NO_EN_LA_MANO.has(d.clase) ? MOTIVOS_MANO.mueble
+                        : d.score < Manos.MANO.cocoMin ? MOTIVOS_MANO.confianza : 'lejos de las manos';
+                vistos.push({ clase: d.clase, conf: d.score, x: d.x, y: d.y, motivo: d.recorte ? `${motivo} (recorte ampliado)` : motivo });
+            }
+            this._ultimaMano = vistos.sort((x, y) => y.conf - x.conf);
+            cands.forEach(c => { c.bbox = bboxEnLienzo(c, m); });
+            return cands;
+        }
+
+        /**
+         * Después de cada análisis del objeto en la mano: al elegirlo, la plantilla y cómo se lo encontró; siguiéndolo,
+         * la plantilla se adapta de a poco.
+         */
+        _despuesDeMano(fijadoAntes, t) {
+            const s = this.seguidor.selector;
+            const M = this._mano;
+            const m = this.vision.marco;
+            if (!s.fijado || !m || !s.objetivo) return;
+            const ob = s.objetivo;
+            const caja = bboxEnLienzoObj({ x: ob.cx - ob.w / 2, y: ob.cy - ob.h / 2, w: ob.w, h: ob.h }, m);
+            if (!M.tpl) {
+                const g = this._grises();
+                M.tplOrig = Manos.plantilla(g, caja);
+                M.tpl = M.tplOrig;
+            } else if (s.estado === 'siguiendo' && (M.nccEnc ?? 0) >= Manos.MANO.plantillaActualizar) {
+                M.tpl = Manos.mezclarPlantilla(M.tpl, Manos.plantilla(this._grises(), caja));
+            }
+            M.nccEnc = null;
+            if (!fijadoAntes || M.tocadoPendiente) {
+                M.tocadoPendiente = false;
+                const c = s.candidatoFijado || {};
+                const personaH = c.personaH ?? M.persona?.h ?? null;
+                this._hallazgo = {
+                    metodo: s.metodo || 'mano',
+                    fuente: c.fuente || null,
+                    coco: c.cocoClase ? { clase: c.cocoClase, score: c.cocoScore } : null,
+                    recorte: !!c.recorte,
+                    personaH,
+                    distanciaM: Manos.distanciaAproximada(personaH),
+                    imagen: `${this.vision.fuenteW}×${this.vision.fuenteH}`,
+                    analizada: `${m.cw}×${m.ch}`,
+                    objetoAlto: Math.round(ob.h * 1000) / 1000,
+                    seg: Math.round((t - this._tActivacion) / 100) / 10,
+                };
+                // Al pasar de buscar (con la pose, más lento) a seguir (sin pose), la velocidad se vuelve a medir
+                this._medirDeNuevo = true;
+            }
         }
 
         /**
@@ -1937,13 +2304,20 @@ const DronSeguimiento = (() => {
          * Detecciones por segundo. Los primeros segundos (calentamientoMs y al menos 3 análisis) no cuentan:
          * WebGL todavía compila y esos análisis son mucho más lentos que los de después.
          */
-        _medirVelocidad(t) {
+        _medirVelocidad(t, buscandoMano = false) {
             const a = this.ajustes;
             if (this._calentando) {
                 if (t - this._tActivacion >= a.calentamientoMs && this._nAnalisis >= 3) {
                     this._calentando = false;
                     this._tFinCalentamiento = t;
+                    if (!this._perfil && Manos) { this._perfil = Manos.perfilEquipo(this._tiempos.coco); this._aplicarPerfil(); }
                 }
+                this._tUltimaInferencia = t;
+                return;
+            }
+            if (this._medirDeNuevo) {
+                this._medirDeNuevo = false;
+                this._fps = 0;
                 this._tUltimaInferencia = t;
                 return;
             }
@@ -1954,7 +2328,7 @@ const DronSeguimiento = (() => {
             this.seguidor.selector.toleranciaMinMs = this._fps > 0 ? 3000 / this._fps : 0;
             // Celular lento: si 3 s después del calentamiento no llega a fpsPlenoReal, se analiza una imagen más
             // chica (menos trabajo para la placa de video). Queda así hasta salir de la cabina.
-            if (!this._liviano && t - this._tFinCalentamiento > 3000 && this._fps > 0 && this._fps < a.fpsPlenoReal
+            if (!buscandoMano && !this._liviano && t - this._tFinCalentamiento > 3000 && this._fps > 0 && this._fps < a.fpsPlenoReal
                 && a.anchoAnalisis > a.anchoAnalisisLiviano) {
                 this._liviano = true;
                 a.anchoAnalisis = a.anchoAnalisisLiviano;
@@ -2148,7 +2522,8 @@ const DronSeguimiento = (() => {
             for (const c of candidatos) {
                 if (c.conf < minimo) continue;
                 if (ob && this._esObjetivo(c, ob)) continue;
-                const nombre = this.objeto && typeof c.sim === 'number' ? `«${this.objeto.nombre}»` : nombreEspanol(c.clase);
+                const nombre = this.objeto && typeof c.sim === 'number' ? `«${this.objeto.nombre}»`
+                    : this._meta().tipo === 'mano' ? nombreEnMano(c) : nombreEspanol(c.clase);
                 const conf = this.objeto && typeof c.sim === 'number' ? c.sim : c.conf;
                 ctx.strokeStyle = 'rgba(147, 197, 253, 0.9)';
                 ctx.lineWidth = Math.max(2, fw / 320);
@@ -2169,6 +2544,7 @@ const DronSeguimiento = (() => {
                 }
                 ctx.setLineDash([]);
             }
+            if (tecnico && this._meta().tipo === 'mano') this._dibujarMano(ctx, fw, fh, etiqueta);
             if (ob) {
                 const color = s.estado === 'siguiendo' ? '#22c55e' : '#f59e0b';
                 const x = (ob.cx - ob.w / 2) * fw;
@@ -2185,6 +2561,34 @@ const DronSeguimiento = (() => {
             ctx.moveTo(fw / 2 - 12, fh / 2); ctx.lineTo(fw / 2 + 12, fh / 2);
             ctx.moveTo(fw / 2, fh / 2 - 12); ctx.lineTo(fw / 2, fh / 2 + 12);
             ctx.stroke();
+        }
+
+        /** Modo técnico, objeto en la mano: zonas de las manos, muñecas, recorte ampliado y recuadro de la plantilla. */
+        _dibujarMano(ctx, fw, fh, etiqueta) {
+            const M = this._mano || {};
+            ctx.lineWidth = Math.max(2, fw / 360);
+            ctx.setLineDash([8, 5]);
+            if (M.recorte) {
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+                ctx.strokeRect(M.recorte.x * fw, M.recorte.y * fh, M.recorte.w * fw, M.recorte.h * fh);
+                etiqueta(M.recorte.x * fw, M.recorte.y * fh, M.recorte.w * fw, 'recorte ampliado', 'rgba(56, 189, 248, 0.9)');
+            }
+            for (const z of M.zonas || []) {
+                ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+                ctx.strokeRect(z.x * fw, z.y * fh, z.w * fw, z.h * fh);
+                etiqueta(z.x * fw, (z.y + z.h) * fh + Math.max(16, fw / 26) * 1.3, z.w * fw, `mano ${z.lado} ${Math.round(z.p * 100)} %`, 'rgba(250, 204, 21, 0.95)');
+                ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
+                ctx.beginPath();
+                ctx.arc(z.muneca.x * fw, z.muneca.y * fh, Math.max(4, fw / 160), 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.setLineDash([]);
+            if (M.caja) {
+                ctx.strokeStyle = 'rgba(244, 114, 182, 0.95)';
+                ctx.strokeRect(M.caja.x * fw, M.caja.y * fh, M.caja.w * fw, M.caja.h * fh);
+                etiqueta(M.caja.x * fw, (M.caja.y + M.caja.h) * fh + Math.max(16, fw / 26) * 1.3, M.caja.w * fw,
+                    `plantilla ${Math.round((M.ncc ?? 0) * 100)} %`, 'rgba(244, 114, 182, 0.95)');
+            }
         }
 
         /** ¿Este candidato es el objetivo? (para no dibujarlo dos veces) */
@@ -2256,7 +2660,7 @@ const DronSeguimiento = (() => {
         switch (info.estado) {
             case 'buscando':
                 if (info.objeto && info.noEncuentra) return { titulo: `No encuentro «${info.objeto}»`, texto: 'Probá con más fotos o más luz.', color: 'error' };
-                if (info.mano) return { titulo: 'Buscando un objeto en la mano de la persona', texto: 'El dron queda quieto. Que la persona muestre el objeto (una botella, un celular, una taza) a la altura de las manos.', color: 'advertencia' };
+                if (info.mano) return { titulo: 'Buscando un objeto en la mano de la persona', texto: 'El dron queda quieto. Que la persona muestre el objeto (cualquiera) en la mano, o tocalo en la imagen.', color: 'advertencia' };
                 return { titulo: 'Buscando objetivo...', texto: 'Apuntá a una persona u objeto, o tocá un recuadro para elegirlo.', color: 'advertencia' };
             case 'confirmando':
                 if (info.retomando) return { titulo: `Retomando: ${n} (${info.confirmaciones}/${info.confirmacionVentana})`, texto: 'Lo volvió a ver: lo retoma solo.', color: 'advertencia' };
@@ -2306,6 +2710,9 @@ const DronSeguimiento = (() => {
         if (t.coco !== null && t.coco !== undefined) partes.push(`COCO ${t.coco}`);
         if (t.caras !== null && t.caras !== undefined) partes.push(`caras ${t.caras}`);
         if (t.huella !== null && t.huella !== undefined) partes.push(`huella ${t.huella}`);
+        if (t.pose !== null && t.pose !== undefined) partes.push(`manos ${t.pose}`);
+        if (t.recorte !== null && t.recorte !== undefined) partes.push(`recorte ${t.recorte}`);
+        if (t.plantilla !== null && t.plantilla !== undefined) partes.push(`plantilla ${t.plantilla}`);
         if (t.lienzo !== null && t.lienzo !== undefined) partes.push(`lienzo ${t.lienzo}`);
         return partes.length > 1 ? `${partes.join(' · ')} ms` : partes[0];
     }
@@ -2337,6 +2744,7 @@ const DronSeguimiento = (() => {
                 `Visión (backend): ${backend} · ${info.fps} FPS (análisis por segundo) · ${info.inferenciaMs ?? '--'} ms por análisis${demora}`,
                 `Tiempos (ms): ${textoRendimiento(info)}${info.liviano ? ' · imagen más chica (celular lento)' : ''}`,
                 `Caras (BlazeFace): ${info.conCaras ? 'sí' : 'no cargó'} · estado: ${info.estado}${info.retomando ? ' (retomando)' : ''} · que cuentan: ${info.candidatos} · confirmó ${info.confirmadas ?? 0}, retomó ${info.retomadas ?? 0}`,
+                info.mano && info.perfil ? `Equipo ${info.perfil.nombre} · manos (MoveNet) ${info.conPose ? 'sí' : 'no cargó'} · recorte ampliado: ${info.perfil.recorte}${info.metodo ? ` · encontrado ${info.metodo === 'tocado' ? 'tocándolo' : 'por la mano'}` : ''}${info.plantillaNcc !== null ? ` · plantilla ${Math.round(info.plantillaNcc * 100)} %` : ''}` : '',
                 info.manoVistos?.length ? `En la mano: ${info.manoVistos.slice(0, 4).map(v => `${nombreEspanol(v.clase)} ${Math.round(v.conf * 100)} % (${v.motivo})`).join(' · ')}` : '',
                 `Comando calculado (rc, de -100 a 100): ${comandoEnNumeros(info.comando)}`,
                 img ? `Imagen: cámara ${img.fuente} → modelo ${img.analizada}${img.bordes ? ' con bordes' : ''} · brillo ${img.brillo ?? '--'}${gpu}` : '',
@@ -2378,12 +2786,15 @@ const DronSeguimiento = (() => {
             if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(texto); return true; }
         } catch (_) { /* se intenta el respaldo */ }
         try {
+            // Respaldo: un cuadro de texto invisible pero dentro de la pantalla (en algunos WebView de Android uno
+            // corrido afuera no se puede seleccionar), enfocado y con todo el texto seleccionado
             const ta = document.createElement('textarea');
             ta.value = texto;
-            ta.setAttribute('readonly', '');
-            ta.style.cssText = 'position:fixed; left:-9999px; opacity:0;';
+            ta.style.cssText = 'position:fixed; top:0; left:0; width:2em; height:2em; padding:0; border:0; opacity:0; font-size:16px;';
             document.body.appendChild(ta);
+            ta.focus();
             ta.select();
+            ta.setSelectionRange(0, texto.length);
             const ok = document.execCommand('copy');
             ta.remove();
             return ok;
@@ -2404,6 +2815,8 @@ const DronSeguimiento = (() => {
     Seguimiento.combinarPersonas = combinarPersonas;
     Seguimiento.nombreEspanol = nombreEspanol;
     Seguimiento.objetosEnMano = objetosEnMano;
+    Seguimiento.nombreEnMano = nombreEnMano;
+    Seguimiento.bboxEnLienzo = bboxEnLienzo;
     Seguimiento.clasificarEnMano = clasificarEnMano;
     Seguimiento.MOTIVOS_MANO = MOTIVOS_MANO;
     Seguimiento.NO_EN_LA_MANO = NO_EN_LA_MANO;

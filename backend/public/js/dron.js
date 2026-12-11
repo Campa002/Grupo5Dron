@@ -211,7 +211,11 @@ const Dron = (() => {
         const s = _seguimiento;
         if (!s || s.modeloCargado) return;
         setTimeout(() => {
-            if (s === _seguimiento && !_adaptador?.enVuelo && !_maniobraEnCurso()) s.inicializar();
+            if (s !== _seguimiento || _adaptador?.enVuelo || _maniobraEnCurso()) return;
+            // Después, los del objeto en la mano (huella y manos), también con el dron en el piso
+            s.inicializar().then(r => {
+                if (r?.ok && s === _seguimiento && !_adaptador?.enVuelo && !_maniobraEnCurso()) s.precargarMano();
+            });
         }, 1500);
     }
 
@@ -804,17 +808,14 @@ const Dron = (() => {
         const lineaVideo = v ? `Video: ${v.frameCount} cuadros, ${v.cuadrosClave} cuadros clave, ${v.perdidas} pérdidas, ${v.errores} errores` : 'Video: sin decodificador';
         const diag = DronAdaptadores.textoDiagnostico(await DronAdaptadores.DronNativo.diagnostico()).join('\n');
         const conexion = a.ultimaCausa ? `Última falla de conexión: ${a.ultimaCausa}\n` : '';
-        const ok = typeof DronSeguimiento !== 'undefined'
-            && await DronSeguimiento.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`);
-        App.mostrarToast(ok ? `Registro copiado (${a.registro.length} líneas).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+        await App.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`, { titulo: `Registro de comandos (${a.registro.length} líneas)` });
     }
 
     /** Copia el registro por cuadro del último seguimiento (CSV separado por ";"). */
     async function _copiarRegistroSeguimiento() {
         const filas = _seguimiento?.registro.length || 0;
         if (!filas) { App.mostrarToast('Todavía no hay registro: usá el seguimiento un rato.', 'info'); return; }
-        const ok = await DronSeguimiento.copiarTexto(_seguimiento.registroCSV());
-        App.mostrarToast(ok ? `Registro copiado (${filas} cuadros).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+        await App.copiarTexto(_seguimiento.registroCSV(), { titulo: `Registro del seguimiento (${filas} cuadros)` });
     }
 
     /** Cartel sobre el video: qué está haciendo el seguimiento. */

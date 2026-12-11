@@ -431,7 +431,7 @@ test('recuadros: del lienzo con bordes a la imagen original, recortados a [0, 1]
 test('reglas editables, con los valores acordados (75 % / 3 seguidas, 85 % / 1, retomar con 2, 3 de 5)', () => {
     const mis = Object.entries(Seguimiento.RANGOS).filter(([, r]) => r.grupo === 'Reglas (como RAC)').map(([k]) => k).sort();
     assert.deepEqual(mis, ['confirmacionAlta', 'confirmacionAltaVentana', 'confirmacionUmbral', 'confirmacionVentana',
-        'manoUmbral', 'manoVentana', 'perdidaMinimo', 'perdidaVentana', 'retomarVentana']);
+        'manoRetomarHuella', 'manoSeguirHuella', 'manoUmbral', 'manoVentana', 'manoVolverAManoMs', 'perdidaMinimo', 'perdidaVentana', 'retomarVentana']);
     assert.ok(Seguimiento.validarAjustes({ confirmacionUmbral: 0.8, confirmacionAlta: 0.78 }).ok === false, '85 % no puede ser menos que 75 %');
     assert.equal(A.maxComparar, 3);
     assert.equal(A.reverificarMs, 1000);
