@@ -22,15 +22,16 @@ Tocá **Seguir persona** y parate a unos 3 m, de frente.
 
 | Qué hacés | Qué tiene que decir |
 |---|---|
-| Te quedás quieto de frente | Primero "Quieto: confirmando (1/8)" hasta 8/8, después "Siguiendo: Persona" |
+| Te quedás quieto de frente | "Siguiendo: Persona" enseguida (con 85 % o más alcanza una vez; si no, "Quieto: confirmando (n/3)") |
 | Caminás despacio hacia un costado | "Giraría a la izquierda" o "Giraría a la derecha" (hacia donde estás en la imagen) |
 | Te alejás (4 o 5 m) | "Avanzaría (está lejos)" y la barra de avance hacia adelante |
 | Te acercás mucho (menos de 1 m) | "Quieto: está cerca" o "Quieto: está muy cerca". **Nunca** "atrás" |
 | Te tapás la cara | Sigue el cuerpo (en la tarjeta: "No ve la cara: sigue el cuerpo") |
-| Salís de cuadro | "Quieto: objetivo perdido" |
-| Volvés al mismo lugar enseguida (menos de 5 s) | Vuelve a confirmar y a seguir |
+| Salís de cuadro un momento (1 s) | "Quieto: no lo vio recién" (frena, pero no te suelta) y sigue apenas te ve |
+| Salís de cuadro más de 2 s | "Quieto: objetivo perdido" |
+| Volvés a entrar, por donde sea y cuando sea | Te retoma solo: "Quieto: retomando (1/2)" y "Siguiendo: Persona" (en la tarjeta: "Retomó solo") |
 
-Si se pierde y volvés después de 5 s o por otro lado, tocá **Seguir persona** otra vez (es lo mismo que en la cabina).
+Si hay varias personas, los primeros 5 s después de perderte solo retoma a alguien cerca de donde estabas; después, a la más parecida (lugar y tamaño).
 
 Moverse **despacio**: con un celular lento, un salto rápido de un lado al otro lo pierde.
 
@@ -41,7 +42,8 @@ Tocá **Seguir objeto**, dejá elegido **"Objeto en la mano"** y tocá **Seguir 
 | Qué hacés | Qué tiene que decir |
 |---|---|
 | Sin nada en la mano | "Quieto: buscando un objeto en la mano" |
-| Mostrás una botella o un celular a la altura de las manos | "Quieto: confirmando (n/8)" y después "Siguiendo: Botella en la mano" (o el objeto que sea) |
+| Mostrás una botella o un celular a la altura de las manos | "Quieto: confirmando (n/4)" y después "Siguiendo: Botella en la mano" (o el objeto que sea) |
+| Acercás a la cámara un termo o una botella grande, delante del cuerpo | Lo toma igual ("Siguiendo: Botella en la mano") |
 | Levantás el objeto por arriba de la cabeza | Lo sigue igual (gira o sube) |
 | Movés el objeto a un costado despacio | "Giraría a la izquierda / derecha" |
 | Dejás el objeto en una mesa y te vas | Sigue el objeto (lo recuerda por cómo se ve) |
@@ -60,7 +62,8 @@ Al terminar cada prueba (antes de cambiar de cámara o de salir), tocá **Copiar
 
 - **Análisis por segundo** (abajo de las barras). Con menos de 3, el dron se quedaría quieto ("Quieto: analizando").
 - **Tiempos** de cada parte del análisis: se ven con el modo técnico (tocá 5 veces seguidas el título de arriba) y siempre van en el informe.
-- **Si confirma** (llega a 8/8) y **cuánto tarda** (el informe dice "la primera a los N s").
-- **Si se pierde seguido** sin que salgas de cuadro (el informe dice cuántas veces).
+- **Si confirma** y **cuánto tarda** (el informe dice "la primera a los N s" y "tardó").
+- **Si se pierde seguido** sin que salgas de cuadro y **si te retoma solo** (el informe dice cuántas veces y cuánto tardó).
+- **Objeto en la mano que no toma:** el informe dice qué vio COCO (el detector) y por qué lo descartó ("poca confianza", "muy grande", "lejos de la persona"...). Con el modo técnico, en el video se ven todos los recuadros con nombre y porcentaje.
 - Si alguna frase no coincide con lo que hiciste (por ejemplo, dice "derecha" cuando te moviste a la izquierda de la imagen).
 - La luz del lugar (adentro, afuera, contraluz).

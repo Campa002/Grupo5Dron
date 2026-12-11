@@ -229,7 +229,53 @@ test('el informe trae el celular, la velocidad, los tiempos, lo que pasó y los 
     });
     for (const parte of ['SM-A065M · Android 16', 'Cámara: trasera', 'analizada 320×320 con bordes', 'promedio 4,2', 'COCO 180 ms', 'caras 40 ms',
         'huella 25 ms', 'Confirmó: 1 vez · la primera a los 3 s', 'Se perdió: 0 veces', 'imagen 320 px', 'caras cada 3', 'calentamiento 3 s',
-        'límites giro 20, altura 15, avance 15', 'confirma con 8 seguidas', 'perdido con 3 de 5', 'nunca se manda nada al dron']) {
+        'límites giro 20, altura 15, avance 15', 'confirma con 1 de 85 % o 3 seguidas', 'retoma con 2', 'perdido con 3 de 5 y 2 s sin verlo',
+        'tardó 3 s', 'la retomó sola: 0 veces', 'candidatos desde 50 %', 'nunca se manda nada al dron']) {
         assert.ok(texto.includes(parte), `falta «${parte}» en:\n${texto}`);
     }
+});
+
+test('estadísticas: cuenta las veces que la retomó sola y cuánto tardó, aparte de las confirmaciones', () => {
+    const e = new Ensayo.Estadisticas(0);
+    const paso = (estado, t, extra = {}) => e.agregar({ estado, fps: 4, calentando: false, tiempos: {}, ...extra }, { accion: 'quieto', ejes: { yaw: 0, ud: 0, fb: 0 } }, t);
+    paso('confirmando', 500);
+    paso('siguiendo', 1500);          // confirmó en 1,5 s
+    paso('perdiendo', 2000);          // "perdiendo" y vuelve: no es ni confirmación ni retoma
+    paso('siguiendo', 2300);
+    paso('perdiendo', 3000);
+    paso('perdido', 5000);
+    paso('confirmando', 5400, { retomando: true });
+    paso('siguiendo', 5700);          // la retomó sola en 0,7 s
+    paso('perdido', 8000);
+    paso('siguiendo', 8300);          // con 85 % pasa directo (sin "confirmando"): también es retoma
+    const r = e.resumen();
+    assert.equal(r.confirmaciones, 1);
+    assert.deepEqual(r.segConfirmar, [1.5]);
+    assert.equal(r.perdidas, 2);
+    assert.equal(r.retomas, 2);
+    assert.deepEqual(r.segRetomar, [0.7, 0.3]);
+    const texto = Ensayo.textoInforme({ fecha: '11/12/2026', resumen: r, ajustes: A, sigue: 'Persona' });
+    assert.ok(texto.includes('la retomó sola: 2 veces (tardó 0,7 · 0,3 s)'), texto);
+});
+
+test('informe del objeto en la mano: qué vio COCO y por qué lo descartó', () => {
+    const e = new Ensayo.Estadisticas(0);
+    const vistos = [
+        { clase: 'bottle', conf: 0.42, motivo: 'poca confianza' },
+        { clase: 'chair', conf: 0.7, motivo: 'no se lleva en la mano' },
+    ];
+    for (let i = 0; i < 4; i++) {
+        e.agregar({ estado: 'buscando', fps: 4, calentando: false, tiempos: {}, manoVistos: vistos, nAnalisis: i }, { accion: 'quieto', ejes: { yaw: 0, ud: 0, fb: 0 } }, i * 100);
+        // El mismo análisis en el paso siguiente de control no se vuelve a contar
+        e.agregar({ estado: 'buscando', fps: 4, calentando: false, tiempos: {}, manoVistos: vistos, nAnalisis: i }, { accion: 'quieto', ejes: { yaw: 0, ud: 0, fb: 0 } }, i * 100 + 50);
+    }
+    const r = e.resumen();
+    const botella = r.vistosMano.find(v => /otella|bottle/.test(v.nombre || v.clase));
+    assert.ok(botella, JSON.stringify(r.vistosMano));
+    assert.equal(botella.veces, 4);
+    const texto = Ensayo.textoInforme({ fecha: '11/12/2026', resumen: r, ajustes: A, sigue: 'Objeto en la mano', mano: true });
+    assert.ok(texto.includes('lo que vio COCO'), texto);
+    assert.ok(texto.includes('poca confianza') && texto.includes('no se lleva en la mano'), texto);
+    const nada = Ensayo.textoInforme({ fecha: '11/12/2026', resumen: new Ensayo.Estadisticas(0).resumen(), ajustes: A, sigue: 'Objeto en la mano', mano: true });
+    assert.ok(nada.includes('COCO no vio ningún objeto'), nada);
 });

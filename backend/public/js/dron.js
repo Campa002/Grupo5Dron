@@ -746,9 +746,12 @@ const Dron = (() => {
             const ejes = DronSeguimiento.comandoControlReal(cmd, info.estado, DronSeguimiento.LIMITES_CONTROL_REAL, info.velocidad ?? 1);
             a.actualizarEjes(ejes);
             textoComando = `Mandando al dron: ${DronSeguimiento.textoRc(ejes)}`;
-            const sigue = info.estado === 'siguiendo' || info.estado === 'perdiendo';
+            // "perdiendo": no lo vio en los últimos análisis; el comando ya es rc 0 0 0 0 (frena) pero no lo suelta
+            const sigue = info.estado === 'siguiendo';
             _pantallaSeg?.setModo(sigue ? 'El dron sigue al objetivo, despacio.'
-                : info.estado === 'perdido' ? 'El dron queda quieto.' : 'El dron queda quieto hasta confirmar el objetivo.', sigue);
+                : info.estado === 'perdiendo' ? 'No lo vio recién: el dron frena y espera a volver a verlo.'
+                    : info.estado === 'perdido' ? 'El dron queda quieto. Si vuelve a aparecer, lo retoma solo.'
+                        : 'El dron queda quieto hasta confirmar el objetivo.', sigue);
             // El estado ya está en la etiqueta de arriba del video: el cartel solo hace falta en el modo técnico (con el rc)
             _mostrarCartel(App.modoTecnico() ? `${DronSeguimiento.estadoCorto(info).texto} · ${DronSeguimiento.textoRc(ejes)}` : '');
         } else if (decision.accion === 'esperar' || decision.accion === 'quieto') {

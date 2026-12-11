@@ -80,37 +80,49 @@ test('objetos: su recuadro, con el nombre en español', () => {
 // Reglas de RAC
 // ---------------------------------------------------------------
 
-test('confirma con 8 detecciones seguidas de 75 % o más, mostrando n/8', () => {
+test('confirma con 1 detección de 85 % o más', () => {
     const s = new Seguimiento.Selector(A);
-    for (let i = 1; i <= 7; i++) {
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.86)]), 125);
+    assert.equal(s.estado, 'siguiendo');
+});
+
+test('entre 75 % y 85 %: confirma con 3 detecciones seguidas, mostrando n/3', () => {
+    const s = new Seguimiento.Selector(A);
+    for (let i = 1; i <= 2; i++) {
         s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.8)]), i * 125);
         assert.equal(s.estado, 'confirmando');
         assert.equal(s.confirmaciones, i);
+        assert.equal(Seguimiento.estadoCorto({ estado: 'confirmando', confirmaciones: i, confirmacionVentana: s.confirmacionNecesaria }).texto, `Confirmando ${i}/3`);
     }
-    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.8)]), 8 * 125);
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.8)]), 3 * 125);
     assert.equal(s.estado, 'siguiendo');
 });
 
 test('una detección de menos de 75 % corta la confirmación', () => {
     const s = new Seguimiento.Selector(A);
-    for (let i = 0; i < 6; i++) s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.8)]), i * 125);
-    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.7)]), 750);
+    for (let i = 0; i < 2; i++) s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.8)]), i * 125);
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.7)]), 250);
     assert.equal(s.confirmaciones, 0);
     assert.equal(s.estado, 'buscando');
 });
 
-test('siguiendo: 2 fallas de 5 no alcanzan; la tercera lo da por perdido', () => {
+test('siguiendo: con fallas pero viéndolo hace poco, "perdiendo" (no lo suelta); perdido con 3 de 5 y 2 s sin verlo', () => {
     const s = new Seguimiento.Selector(A);
     let t = 0;
-    for (let i = 0; i < 8; i++) s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5)]), (t += 125));
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5)]), (t += 333));
     assert.equal(s.estado, 'siguiendo');
-    s.actualizar([], (t += 125));
-    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.6)]), (t += 125)); // 60 %: también es falla
+    s.actualizar([], (t += 333));
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5, 0.6)]), (t += 333)); // 60 %: también es falla
     assert.equal(s.estado, 'perdiendo');
-    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5)]), (t += 125));
+    s.actualizar(candidatos([cuerpo(0.5, 0.5, 0.5)]), (t += 333));
     assert.equal(s.estado, 'siguiendo');
-    s.actualizar([], (t += 125));
-    assert.equal(s.estado, 'perdido', '3 fallas en las últimas 5');
+    const visto = t;
+    s.actualizar([], (t += 333));
+    s.actualizar([], (t += 333));
+    assert.equal(s.estado, 'perdiendo', '3 fallas de 5, pero solo 0,7 s sin verlo');
+    assert.ok(s.objetivo, 'el objetivo no se suelta');
+    while (t - visto < A.toleranciaPerdidaMs) s.actualizar([], (t += 333));
+    assert.equal(s.estado, 'perdido', '3 fallas de 5 y 2 s sin verlo');
     assert.equal(s.objetivo, null);
 });
 

@@ -781,6 +781,7 @@ const App = (() => {
                 gpu: ultimoInfo.gpu,
                 conCaras: ultimoInfo.conCaras,
                 sigue: ultimoInfo.nombre,
+                mano: ultimoInfo.mano,
                 resumen: estadisticas.resumen(),
                 ajustes: seg.ajustes,
                 liviano: ultimoInfo.liviano,

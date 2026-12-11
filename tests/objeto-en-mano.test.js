@@ -63,7 +63,8 @@ test('objetosEnMano: se ignoran los objetos lejos de la persona, a la altura de 
     assert.equal(enMano([p, objeto('bottle', 0.9, 0.5)]).length, 0, 'lejos, al costado');
     assert.equal(enMano([p, objeto('bottle', 0.5, 0.13)]).length, 0, 'a la altura de la cabeza');
     assert.equal(enMano([p, objeto('bottle', 0.5, 0.86)]).length, 0, 'a la altura de los pies');
-    assert.equal(enMano([p, objeto('suitcase', 0.55, 0.5, 0.25, 0.55)]).length, 0, 'casi tan grande como la persona');
+    assert.equal(enMano([p, objeto('suitcase', 0.5, 0.5, 0.4, 0.7)]).length, 0, 'más grande que la persona');
+    assert.equal(enMano([p, objeto('suitcase', 0.85, 0.5, 0.2, 0.55)]).length, 0, 'grande y apenas tocando el costado: no la tiene en la mano');
     assert.equal(enMano([objeto('bottle', 0.5, 0.5)]).length, 0, 'sin persona no hay mano');
 });
 
@@ -76,25 +77,77 @@ test('objeto en la mano: entre una botella en la mano y una silla y una taza sob
     const sel = new Seguimiento.Selector(A, { tipo: 'mano' });
     const escena = [persona(), objeto('bottle', 0.64, 0.5), objeto('chair', 0.12, 0.6, 0.2, 0.4), objeto('cup', 0.9, 0.7)];
     assert.equal(sel.nombre, 'Objeto en la mano');
-    cuadros(sel, 7, escena);
-    assert.equal(sel.estado, 'confirmando');
-    cuadros(sel, 1, escena, 7 * 125);
-    assert.equal(sel.estado, 'siguiendo', 'se confirma con 8 seguidas, como siempre');
+    cuadros(sel, 1, escena);
+    assert.equal(sel.estado, 'confirmando', 'con 86 % hacen falta 2 (no 1: en la mano se confunde más)');
+    cuadros(sel, 1, escena, 125);
+    assert.equal(sel.estado, 'siguiendo');
     assert.equal(sel.objetivo.clase, 'bottle');
     assert.equal(sel.claseMano, 'bottle', 'recuerda qué objeto es');
     assert.equal(sel.nombre, 'Botella en la mano');
 });
 
-test('objeto en la mano: las reglas de siempre (menos de 75 % no confirma; perdido con 3 de 5)', () => {
+test('objeto en la mano: desde 50 % cuenta, pero hacen falta 4 seguidas; perdido con 3 de 5 y 2 s sin verlo', () => {
     const sel = new Seguimiento.Selector(A, { tipo: 'mano' });
-    cuadros(sel, 10, [persona(), objeto('bottle', 0.64, 0.5, 0.06, 0.1, 0.7)]);
-    assert.notEqual(sel.estado, 'siguiendo', 'con 70 % no se confirma');
-    let t = cuadros(sel, 8, [persona(), objeto('bottle', 0.64, 0.5)], 2000);
-    assert.equal(sel.estado, 'siguiendo');
-    t = cuadros(sel, 2, [persona()], t);
-    assert.equal(sel.estado, 'perdiendo');
-    cuadros(sel, 1, [persona()], t);
+    cuadros(sel, 10, [persona(), objeto('bottle', 0.64, 0.5, 0.06, 0.1, 0.4)]);
+    assert.equal(sel.estado, 'buscando', 'con 40 % no cuenta');
+    let t = cuadros(sel, 3, [persona(), objeto('bottle', 0.64, 0.5, 0.06, 0.1, 0.6)], 2000);
+    assert.equal(sel.estado, 'confirmando', 'con 60 %: 3 de 4');
+    t = cuadros(sel, 1, [persona(), objeto('bottle', 0.64, 0.5, 0.06, 0.1, 0.6)], t);
+    assert.equal(sel.estado, 'siguiendo', 'con 60 %: 4 seguidas');
+    const visto = t - 125;
+    t = cuadros(sel, 3, [persona()], t);
+    assert.equal(sel.estado, 'perdiendo', '3 fallas pero hace menos de 2 s que lo vio');
+    while (t - visto <= A.toleranciaPerdidaMs) t = cuadros(sel, 1, [persona()], t);
     assert.equal(sel.estado, 'perdido');
+});
+
+test('termo grande cerca de la cámara (cruza el cuerpo y tapa la cara): se toma', () => {
+    // Persona cerca, cortada abajo; el termo ocupa media imagen de alto y le tapa parte de la cara
+    const p = persona(0.2, 0.05, 0.6, 0.95);
+    const termo = objeto('bottle', 0.5, 0.45, 0.2, 0.6, 0.62);
+    const r = enMano([p, termo]);
+    assert.equal(r.length, 1);
+    assert.equal(r[0].cerca, true, 'cuenta como objeto grande cerca de la cámara');
+    // Al costado, tocando el borde de la imagen, con la persona cortada: también
+    const alCostado = objeto('bottle', 0.9, 0.7, 0.2, 0.6, 0.6);
+    assert.equal(enMano([p, alCostado]).length, 1);
+    // Y el selector lo confirma con 4 seguidas de 50 % o más
+    const sel = new Seguimiento.Selector(A, { tipo: 'mano' });
+    cuadros(sel, 4, [p, termo]);
+    assert.equal(sel.estado, 'siguiendo');
+    assert.equal(sel.claseMano, 'bottle');
+});
+
+test('taza grande delante del pecho que le tapa el cuerpo (la persona se ve solo hasta el pecho): se toma', () => {
+    // Medido con COCO en el navegador (foto de prueba con una taza de 450 px delante): la persona queda cortada
+    // donde empieza la taza y la taza no "cruza" su recuadro
+    const p = { clase: 'person', score: 0.96, x: 0.18, y: 0.16, w: 0.44, h: 0.36 };
+    const taza = { clase: 'cup', score: 0.95, x: 0.49, y: 0.51, w: 0.38, h: 0.32 };
+    const mesa = { clase: 'dining table', score: 0.86, x: 0.06, y: 0.5, w: 0.94, h: 0.49 };
+    const r = enMano([p, taza, mesa]);
+    assert.deepEqual(r.map(e => e.objeto.clase), ['cup']);
+    assert.equal(r[0].cerca, true);
+    // La misma taza bien abajo, lejos del borde de la persona: no
+    assert.equal(enMano([p, { ...taza, y: 0.66 }]).length, 0);
+    // Al costado, sin tocar el ancho de la persona: no
+    assert.equal(enMano([p, { ...taza, x: 0.7, w: 0.25 }]).length, 0);
+});
+
+test('clasificarEnMano: dice por qué descartó cada objeto', () => {
+    const p = persona();
+    const cands = candidatos([p, objeto('chair', 0.12, 0.6, 0.2, 0.4), objeto('bottle', 0.92, 0.75),
+        objeto('cup', 0.5, 0.88), objeto('cell phone', 0.62, 0.5, 0.05, 0.08, 0.3), objeto('bottle', 0.64, 0.5)])
+        .map(c => ({ ...c, cx: c.x + c.w / 2, cy: c.y + c.h / 2 }));
+    const r = Seguimiento.clasificarEnMano(cands, A);
+    assert.deepEqual(r.enMano.map(e => e.objeto.clase), ['bottle']);
+    const motivo = clase => r.descartados.find(d => d.objeto.clase === clase).motivo;
+    const M = Seguimiento.MOTIVOS_MANO;
+    assert.equal(motivo('chair'), M.mueble);
+    assert.equal(motivo('cup'), M.altura);
+    assert.equal(motivo('cell phone'), M.confianza);
+    assert.equal(r.descartados.find(d => d.objeto.clase === 'bottle').motivo, M.lejos);
+    const sinPersona = Seguimiento.clasificarEnMano(cands.filter(c => c.clase !== 'person'), A);
+    assert.ok(sinPersona.descartados.every(d => d.motivo === M.sinPersona || d.motivo === M.mueble));
 });
 
 test('sin objeto en la mano: "Buscando un objeto en la mano de la persona" y el dron queda quieto (rc 0 0 0 0)', () => {
@@ -127,15 +180,15 @@ test('ya confirmado y con huella: no lo confunde con otro parecido (otra botella
     const sel = new Seguimiento.Selector(A, { tipo: 'mano' });
     let t = cuadros(sel, 8, [persona(), objeto('bottle', 0.64, 0.5)]);
     sel.recordarHuella([1, 0, 0]);
-    // Se pierde (la persona la esconde)
-    t = cuadros(sel, 3, [persona()], t);
+    // Se pierde (la persona la esconde unos 2 s)
+    t = cuadros(sel, 18, [persona()], t);
     assert.equal(sel.estado, 'perdido');
     // Aparece OTRA botella en la mano de otra persona: misma clase pero no se parece → no la toma
     const otra = [persona(0.05, 0.1, 0.25, 0.8), objeto('bottle', 0.3, 0.5)];
     t = cuadros(sel, 10, otra, t, c => c.forEach(x => { if (x.clase === 'bottle') x.sim = 0.4; }));
     assert.equal(sel.estado, 'perdido');
     // La suya vuelve, en cualquier lugar: se le parece → la confirma de nuevo
-    t = cuadros(sel, 8, [persona(), objeto('bottle', 0.2, 0.3)], t, c => c.forEach(x => { if (x.clase === 'bottle') x.sim = 0.9; }));
+    t = cuadros(sel, 2, [persona(), objeto('bottle', 0.2, 0.3)], t, c => c.forEach(x => { if (x.clase === 'bottle') x.sim = 0.9; }));
     assert.equal(sel.estado, 'siguiendo');
     assert.equal(sel.claseMano, 'bottle');
 });
@@ -160,4 +213,42 @@ test('el movimiento hacia el objeto es el de siempre: se acerca si está lejos, 
     assert.equal(cerca.fb, 0, 'cerca: no avanza ni retrocede');
     assert.ok(cerca.yaw > 0 && cerca.ud > 0, 'pero sigue girando y subiendo para centrarlo');
     assert.equal(cerca.lr, 0);
+});
+
+test('detección: una botella encima de la persona no se borra (antes coco-ssd borraba todo lo superpuesto más del 10 %)', () => {
+    // Tres recuadros del modelo: persona, botella sobre su pecho y la misma persona repetida un poco corrida
+    const puntajes = [0.9, 0.55, 0.8, 0.05];
+    const clases = [0, 43, 0, 61];  // índice 0 = persona (id 1), 43 = botella (id 44)
+    const cajas = [
+        0.1, 0.3, 0.9, 0.7,      // persona (ymin, xmin, ymax, xmax)
+        0.3, 0.45, 0.6, 0.6,     // botella, toda adentro de la persona
+        0.12, 0.31, 0.9, 0.7,    // la misma persona repetida: se descarta
+        0, 0, 1, 1,              // poca confianza: no
+    ];
+    const r = Seguimiento.recuadrosCoco(puntajes, clases, cajas, 300, 200, 0.1, 20);
+    assert.deepEqual(r.map(d => d.class), ['person', 'bottle']);
+    const [p, b] = r;
+    assert.deepEqual(p.bbox.map(v => Math.round(v)), [90, 20, 120, 160], 'bbox en píxeles: x, y, ancho, alto');
+    assert.equal(b.score, 0.55);
+    // Solo personas ("Seguir persona"): sin clases, todo es persona
+    assert.equal(Seguimiento.recuadrosCoco([0.9], null, [0.1, 0.3, 0.9, 0.7], 300, 200).length, 1);
+    // Como mucho maxCajas
+    assert.equal(Seguimiento.recuadrosCoco(puntajes, clases, cajas, 300, 200, 0.1, 1).length, 1);
+});
+
+test('"perdiendo", perdido o sin objetivo: rc 0 0 0 0; siguiendo nunca retrocede ni va de costado', () => {
+    const muyCerca = { yaw: 0.8, ud: 0.6, fb: -1 };
+    for (const estado of ['perdiendo', 'perdido', 'buscando', 'confirmando']) {
+        assert.equal(Seguimiento.textoRc(Seguimiento.comandoControlReal(muyCerca, estado, L)), 'rc 0 0 0 0', estado);
+    }
+    // Del recuadro al rc, como en la cabina: cualquier posición, tamaño y tipo de objetivo
+    const tipos = [{ tipo: 'cara' }, { tipo: 'cuerpo' }, { tipo: 'objeto', clase: 'bottle' }, { tipo: 'objeto', clase: 'cup' }];
+    for (let i = 0; i < 400; i++) {
+        const h = 0.02 + Math.random() * 0.98;
+        const ob = { ...tipos[i % tipos.length], cx: Math.random(), cy: Math.random(), h, w: h * (0.3 + Math.random() * 0.7) };
+        ob.x = ob.cx - ob.w / 2; ob.y = ob.cy - ob.h / 2;
+        const rc = Seguimiento.comandoControlReal(Seguimiento.Controlador.comandoDeseado(ob, A), 'siguiendo', L);
+        assert.ok(rc.fb >= 0 && rc.lr === 0, JSON.stringify(rc));
+        assert.ok(Math.abs(rc.yaw) <= L.yaw * 100 && Math.abs(rc.ud) <= L.ud * 100 && rc.fb <= L.fb * 100, JSON.stringify(rc));
+    }
 });

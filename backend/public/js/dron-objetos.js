@@ -211,7 +211,7 @@ const DronObjetos = (() => {
         for (let i = 0; i < archivos.length; i++) {
             if (typeof onProgreso === 'function') onProgreso(i + 1, archivos.length);
             const lienzo = await abrirFoto(archivos[i]);
-            const predicciones = (await detector.modelo.detect(lienzo, 20, umbral));
+            const predicciones = await DronSeguimiento.detectarCoco(detector.modelo, lienzo, { minScore: umbral });
             const mayor = recuadroMasGrande(predicciones);
             const bbox = mayor ? mayor.bbox : null;
             huellas.push(Array.from(await huella(lienzo, bbox)));

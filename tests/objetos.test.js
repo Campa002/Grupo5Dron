@@ -1,6 +1,6 @@
 /**
  * Pruebas automáticas de "Mis objetos": cantidad de fotos, parecido entre huellas y el selector de objetos
- * (criterio tipo RAC: confirmar con 8, perder con 3 de 5; como mucho 3 comparaciones por cuadro; re-verificar cada ~1 s).
+ * (confirmar con 3 de 75 % o 2 de 85 %, perder con 3 de 5 y ~2 s sin verlo; como mucho 3 comparaciones por cuadro; re-verificar cada ~1 s).
  * Sin navegador ni modelos: las huellas y los parecidos se inventan.
  *
  * Ejecutar: node --test tests/
@@ -63,32 +63,40 @@ test('buscando: compara como mucho 3 candidatos por cuadro (los de más confianz
     assert.deepEqual(s.aVerificar(cands, 0).sort(), [1, 2, 3]);
 });
 
-test('se fija recién con 8 detecciones seguidas parecidas (75 %)', () => {
+test('se fija con 3 detecciones seguidas parecidas (75 %)', () => {
     const s = new Seguimiento.Selector(A, { tipo: 'mio', nombre: 'taza' });
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 2; i++) {
         s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], i * 200);
         assert.equal(s.estado, 'confirmando', `detección ${i + 1}`);
         assert.equal(s.confirmaciones, i + 1);
     }
-    s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 7 * 200);
+    s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 2 * 200);
     assert.equal(s.estado, 'siguiendo');
     assert.ok(Math.abs(s.objetivo.cx - 0.5) < 1e-9);
 });
 
+test('Mis objetos con 85 % o más: hacen falta 2 (no 1: la huella se confunde más que una persona)', () => {
+    const s = new Seguimiento.Selector(A, { tipo: 'mio', nombre: 'taza' });
+    s.actualizar([cand(0.5, 0.5, 0.3, 0.95)], 0);
+    assert.equal(s.estado, 'confirmando');
+    s.actualizar([cand(0.5, 0.5, 0.3, 0.95)], 200);
+    assert.equal(s.estado, 'siguiendo');
+});
+
 test('un candidato poco parecido (menos de 75 %) no cuenta y corta la confirmación', () => {
     const s = new Seguimiento.Selector(A, { tipo: 'mio', nombre: 'taza' });
-    for (let i = 0; i < 6; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], i * 200);
+    for (let i = 0; i < 2; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], i * 200);
     s.actualizar([cand(0.5, 0.5, 0.3, 0.7)], 1200);   // 70 %: no alcanza
     assert.equal(s.confirmaciones, 0, 'vuelve a contar desde cero');
-    for (let i = 0; i < 7; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 1400 + i * 200);
-    assert.equal(s.estado, 'confirmando', 'todavía 7 de 8');
+    for (let i = 0; i < 2; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 1400 + i * 200);
+    assert.equal(s.estado, 'confirmando', 'todavía 2 de 3');
     s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 3000);
     assert.equal(s.estado, 'siguiendo');
 });
 
 test('entre dos objetos parecidos sigue al más parecido', () => {
     const s = new Seguimiento.Selector(A, { tipo: 'mio', nombre: 'taza' });
-    for (let i = 0; i < 8; i++) s.actualizar([cand(0.2, 0.5, 0.3, 0.78), cand(0.8, 0.5, 0.3, 0.9)], i * 200);
+    for (let i = 0; i < 3; i++) s.actualizar([cand(0.2, 0.5, 0.3, 0.78), cand(0.8, 0.5, 0.3, 0.9)], i * 200);
     assert.equal(s.estado, 'siguiendo');
     assert.ok(Math.abs(s.objetivo.cx - 0.8) < 1e-9);
 });
@@ -96,7 +104,7 @@ test('entre dos objetos parecidos sigue al más parecido', () => {
 /** Selector ya siguiendo un objeto en (0.5, 0.5), en t = 1400 ms. */
 function siguiendo() {
     const s = new Seguimiento.Selector(A, { tipo: 'mio', nombre: 'taza' });
-    for (let i = 0; i < 8; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], i * 200);
+    for (let i = 0; i < 3; i++) s.actualizar([cand(0.5, 0.5, 0.3, 0.8)], 1000 + i * 200);
     assert.equal(s.estado, 'siguiendo');
     return s;
 }
@@ -110,7 +118,7 @@ test('siguiendo: re-verifica el objetivo cada ~1 s (entre medio lo sigue por pos
     assert.equal(s.estado, 'siguiendo');
 });
 
-test('se pierde con 3 fallas en las últimas 5 detecciones', () => {
+test('se pierde con 3 fallas en las últimas 5 detecciones y ~2 s sin verlo', () => {
     const s = siguiendo();
     let t = 1400;
     const verificar = sim => { t += 1100; s.actualizar([cand(0.5, 0.5, 0.3, sim)], t); };
@@ -119,7 +127,9 @@ test('se pierde con 3 fallas en las últimas 5 detecciones', () => {
     verificar(0.85);                     // acierto
     assert.equal(s.estado, 'siguiendo');
     verificar(0.4);                      // falla 2
-    t += 300; s.actualizar([], t);       // falla 3: no aparece
+    t += 300; s.actualizar([], t);       // falla 3: no aparece, pero lo vio hace 1,4 s
+    assert.equal(s.estado, 'perdiendo');
+    t += 700; s.actualizar([], t);       // 2,1 s sin verlo
     assert.equal(s.estado, 'perdido');
     assert.equal(s.objetivo, null);
 });
@@ -131,13 +141,15 @@ test('2 fallas de 5 no alcanzan para perderlo', () => {
     assert.notEqual(s.estado, 'perdido');
 });
 
-test('después de perderlo, lo vuelve a buscar por parecido en cualquier lugar (8 detecciones)', () => {
+test('después de perderlo, lo vuelve a buscar por parecido en cualquier lugar (2 detecciones)', () => {
     const s = siguiendo();
     let t = 1400;
-    for (let i = 0; i < 3; i++) { t += 300; s.actualizar([], t); }
+    for (let i = 0; i < 8; i++) { t += 300; s.actualizar([], t); }
     assert.equal(s.estado, 'perdido');
     assert.deepEqual(s.aVerificar([cand(0.1, 0.2, 0.3), cand(0.9, 0.8, 0.3)], t), [0, 1]);
-    for (let i = 0; i < 8; i++) { t += 200; s.actualizar([cand(0.9, 0.8, 0.3, 0.9)], t); }
+    t += 200; s.actualizar([cand(0.9, 0.8, 0.3, 0.8)], t);
+    assert.equal(s.estado, 'confirmando');
+    t += 200; s.actualizar([cand(0.9, 0.8, 0.3, 0.8)], t);
     assert.equal(s.estado, 'siguiendo');
     assert.ok(Math.abs(s.objetivo.cx - 0.9) < 1e-9);
 });
@@ -170,7 +182,7 @@ test('con un objeto, el seguidor calcula el mismo control que con una persona', 
         }
         seg.tickControl(t);
     }
-    assert.ok(comparados <= 8 + 3, `buscando compara cada cuadro; siguiendo, una vez por segundo (${comparados} comparaciones)`);
+    assert.ok(comparados <= 3 + 4, `buscando compara cada cuadro; siguiendo, una vez por segundo (${comparados} comparaciones)`);
     assert.equal(seg.estado, 'siguiendo');
     assert.ok(seg.comando.yaw > 0, 'gira hacia el objeto (a la derecha)');
 });

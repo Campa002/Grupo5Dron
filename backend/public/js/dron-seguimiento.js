@@ -5,8 +5,9 @@
  * Una sola tubería para la cámara del celular y para el video del Tello:
  *   imagen reducida → DETECCIÓN (COCO-SSD: personas y objetos; BlazeFace: caras) a 5-10 FPS, sin superponerse
  *   → CANDIDATOS (a cada persona se le busca la cara: si se ve, el recuadro es la cara; si no, el cuerpo)
- *   → SELECTOR con las reglas de RAC: se confirma con 8 detecciones seguidas de 75 % o más y se pierde
- *     con 3 fallas en las últimas 5 (tocar un recuadro elige el objetivo)
+ *   → SELECTOR: se confirma con 1 detección de 85 % o más o con 3 seguidas de 75 %; "perdiendo" (frena sin
+ *     soltarlo) con fallas, y perdido con 3 de las últimas 5 y ~2 s sin verlo; después lo retoma solo
+ *     (tocar un recuadro elige el objetivo)
  *   → CONTROLADOR (puro: yaw centra, throttle altura, pitch distancia por el tamaño del recuadro; nunca roll;
  *     el tamaño ideal es distinto para la cara y para el cuerpo)
  *   → bucle de control a 15 Hz: último comando vigente, que vence y decae a 0 si la detección se atrasa,
@@ -37,21 +38,28 @@ const DronSeguimiento = (() => {
         umbralConfianza: 0.5,          // score mínimo para mostrar un recuadro y tenerlo en cuenta
         umbralCara: 0.5,               // probabilidad mínima de una cara (BlazeFace)
         anchoAnalisis: 320,            // ancho de la imagen que se le pasa al modelo (COCO-SSD la reduce a 300×300 igual)
-        carasCada: 3,                  // "Seguir persona": la cara se busca cada 3 análisis; entre medio se la mueve con el cuerpo
+        carasCada: 3,                  // "Seguir persona": la cara se busca cada 3 análisis mientras busca o confirma...
+        carasCadaSiguiendo: 6,         // ...y cada 6 una vez que la sigue (entre medio se la mueve con el cuerpo)
+        texturas16: 0,                 // 1 = texturas de 16 bits en la placa de video (prueba para Mali; vale al reabrir la app)
         calentamientoMs: 3000,         // los primeros segundos (WebGL compila) no cuentan para medir la velocidad
         fpsMin: 5,
         fpsMax: 10,
-        // Reglas de RAC (personas, objetos y "Mis objetos")
+        // Reglas para confirmar, perder y retomar (decisiones de Luciano del 10/12; antes, 8 seguidas de 75 % y 3 de 5)
         confirmacionUmbral: 0.75,      // confianza mínima para que una detección cuente
-        confirmacionVentana: 8,        // detecciones seguidas para confirmar el objetivo
+        confirmacionAlta: 0.85,        // con esta confianza o más...
+        confirmacionAltaVentana: 1,    // ...alcanza con 1 detección para confirmar (Mis objetos y objeto en la mano: 2)
+        confirmacionVentana: 3,        // entre 75 % y 85 %: detecciones seguidas para confirmar
+        retomarVentana: 2,             // después de perderlo: detecciones seguidas para retomarlo solo
         perdidaVentana: 5,             // se mira esta cantidad de detecciones...
-        perdidaMinimo: 3,              // ...y con estas fallas se da por perdido
+        perdidaMinimo: 3,              // ...y con estas fallas (la mayoría) Y toleranciaPerdidaMs sin verlo se da por perdido
+        manoUmbral: 0.5,               // "Objeto en la mano": confianza mínima de un candidato...
+        manoVentana: 4,                // ...y detecciones seguidas del mismo objeto para confirmarlo (con 85 % o más, 2)
         // Selector
         alturaMinimaFijar: 0.12,       // no se fija un cuerpo más chico que esto (lejano): avanzaría a fondo hacia él
         alturaMinimaCara: 0.02,        // ni una cara más chica que esto
         costoMaxAsociacion: 1.0,       // distancia (en altos de recuadro) + diferencia de tamaño para aceptar el mismo objetivo
-        toleranciaPerdidaMs: 1500,     // sin detecciones nuevas del objetivo más que esto → perdido (por ejemplo, si se traba)
-        ventanaReadquisicionMs: 5000,  // después de perderlo, solo se retoma algo cerca de donde estaba, durante este tiempo
+        toleranciaPerdidaMs: 2000,     // tiempo sin verlo para darlo por perdido (mientras tanto, "perdiendo": quieto)
+        ventanaReadquisicionMs: 5000,  // perdido con varias personas: los primeros 5 s solo se retoma una cerca de donde estaba
         suavizadoPosicion: 0.5,        // EMA: peso de la detección nueva (0 = no se mueve, 1 = sin suavizado)
         suavizadoTamano: 0.3,
         // Controlador. Distancias con la cámara del Tello (ve ~1,05 m de alto a 1 m de distancia):
@@ -106,11 +114,19 @@ const DronSeguimiento = (() => {
         umbralCara:           { grupo: 'Detección', etiqueta: 'Confianza mínima de una cara', unidad: '%', escala: 100, min: 0.3, max: 0.95, paso: 0.05 },
         anchoAnalisis:        { grupo: 'Detección', etiqueta: 'Ancho de la imagen analizada', unidad: 'px', min: 256, max: 960, paso: 32 },
         fpsMax:               { grupo: 'Detección', etiqueta: 'Detecciones por segundo (máximo)', unidad: 'FPS', min: 5, max: 15, paso: 1 },
+        carasCada:            { grupo: 'Detección', etiqueta: 'Buscar la cara cada (buscando o confirmando)', unidad: 'análisis', min: 1, max: 10, paso: 1 },
+        carasCadaSiguiendo:   { grupo: 'Detección', etiqueta: 'Buscar la cara cada (siguiendo)', unidad: 'análisis', min: 1, max: 20, paso: 1 },
+        texturas16:           { grupo: 'Detección', etiqueta: 'Texturas de 16 bits en la placa de video (1 = sí; vale al reabrir la app)', unidad: '', min: 0, max: 1, paso: 1 },
         alturaMinimaFijar:    { grupo: 'Detección', etiqueta: 'Tamaño mínimo de un cuerpo para fijarlo', unidad: '% del alto', escala: 100, min: 0.05, max: 0.5, paso: 0.01 },
         confirmacionUmbral:   { grupo: 'Reglas (como RAC)', etiqueta: 'Confianza para que una detección cuente', unidad: '%', escala: 100, min: 0.5, max: 0.99, paso: 0.01 },
-        confirmacionVentana:  { grupo: 'Reglas (como RAC)', etiqueta: 'Detecciones seguidas para confirmar', unidad: '', min: 2, max: 20, paso: 1 },
+        confirmacionAlta:     { grupo: 'Reglas (como RAC)', etiqueta: 'Confianza para confirmar con pocas detecciones', unidad: '%', escala: 100, min: 0.75, max: 0.99, paso: 0.01 },
+        confirmacionAltaVentana: { grupo: 'Reglas (como RAC)', etiqueta: 'Detecciones seguidas con esa confianza para confirmar', unidad: '', min: 1, max: 5, paso: 1 },
+        confirmacionVentana:  { grupo: 'Reglas (como RAC)', etiqueta: 'Detecciones seguidas para confirmar (entre las dos confianzas)', unidad: '', min: 1, max: 20, paso: 1 },
+        retomarVentana:       { grupo: 'Reglas (como RAC)', etiqueta: 'Detecciones seguidas para retomarlo después de perderlo', unidad: '', min: 1, max: 10, paso: 1 },
         perdidaVentana:       { grupo: 'Reglas (como RAC)', etiqueta: 'Ventana para darlo por perdido', unidad: 'detecciones', min: 2, max: 15, paso: 1 },
         perdidaMinimo:        { grupo: 'Reglas (como RAC)', etiqueta: 'Fallas dentro de la ventana para perderlo', unidad: '', min: 1, max: 15, paso: 1 },
+        manoUmbral:           { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: confianza mínima de un candidato', unidad: '%', escala: 100, min: 0.2, max: 0.9, paso: 0.05 },
+        manoVentana:          { grupo: 'Reglas (como RAC)', etiqueta: 'Objeto en la mano: detecciones seguidas para confirmarlo', unidad: '', min: 1, max: 20, paso: 1 },
         alturaObjetivo:       { grupo: 'Control', etiqueta: 'Distancia objetivo: alto del cuerpo', unidad: '% del alto', escala: 100, min: 0.15, max: 0.9, paso: 0.05 },
         alturaObjetivoCara:   { grupo: 'Control', etiqueta: 'Distancia objetivo: alto de la cara', unidad: '% del alto', escala: 100, min: 0.03, max: 0.4, paso: 0.005 },
         distanciaObjetoM:     { grupo: 'Control', etiqueta: 'Distancia objetivo a un objeto', unidad: 'm', min: 1, max: 4, paso: 0.25 },
@@ -124,7 +140,8 @@ const DronSeguimiento = (() => {
         velMaxAltura:         { grupo: 'Control', etiqueta: 'Velocidad máxima de altura (antes de los límites de vuelo)', unidad: '%', escala: 100, min: 0.05, max: 0.5, paso: 0.05 },
         velMaxAvance:         { grupo: 'Control', etiqueta: 'Velocidad máxima de avance (antes de los límites de vuelo)', unidad: '%', escala: 100, min: 0.05, max: 0.5, paso: 0.05 },
         aceleracionMax:       { grupo: 'Control', etiqueta: 'Aceleración máxima', unidad: '%/s', escala: 100, min: 0.1, max: 2, paso: 0.1 },
-        toleranciaPerdidaMs:  { grupo: 'Pérdida', etiqueta: 'Tiempo sin detecciones antes de darlo por perdido', unidad: 'ms', min: 500, max: 5000, paso: 100 },
+        toleranciaPerdidaMs:  { grupo: 'Pérdida', etiqueta: 'Tiempo sin verlo para darlo por perdido', unidad: 'ms', min: 500, max: 10000, paso: 100 },
+        ventanaReadquisicionMs: { grupo: 'Pérdida', etiqueta: 'Con varias personas, tiempo en que solo se retoma una cerca de donde estaba', unidad: 'ms', min: 0, max: 30000, paso: 500 },
         vencimientoComandoMs: { grupo: 'Pérdida', etiqueta: 'Vencimiento del comando (detección atrasada)', unidad: 'ms', min: 100, max: 2000, paso: 50 },
         alturaMinCm:          { grupo: 'Seguir en vuelo', etiqueta: 'Altura mínima', unidad: 'cm', min: 30, max: 500, paso: 10 },
         alturaMaxCm:          { grupo: 'Seguir en vuelo', etiqueta: 'Altura máxima', unidad: 'cm', min: 50, max: 1000, paso: 10 },
@@ -150,6 +167,7 @@ const DronSeguimiento = (() => {
         const final = { ...AJUSTES_POR_DEFECTO, ...ajustes };
         if (final.alturaMinCm >= final.alturaMaxCm) errores.push('La altura mínima tiene que ser menor que la máxima.');
         if (final.perdidaMinimo > final.perdidaVentana) errores.push('Las fallas para perderlo no pueden ser más que la ventana.');
+        if (final.confirmacionAlta < final.confirmacionUmbral) errores.push('La confianza para confirmar con pocas detecciones no puede ser menor que la que cuenta.');
         return { ok: errores.length === 0, ajustes, errores };
     }
 
@@ -178,8 +196,11 @@ const DronSeguimiento = (() => {
         }
     }
 
-    // Por defecto hasta diciembre: si quedaron guardados así, se toman los nuevos
-    const AJUSTES_VIEJOS = Object.freeze({ alturaObjetivo: 0.55, alturaObjetivoCara: 0.075, fpsMinReal: 4, anchoAnalisis: 480 });
+    // Por defecto antes: si quedaron guardados así, se toman los nuevos (las reglas de confirmar y perder, del 11/12)
+    const AJUSTES_VIEJOS = Object.freeze({
+        alturaObjetivo: 0.55, alturaObjetivoCara: 0.075, fpsMinReal: 4, anchoAnalisis: 480,
+        confirmacionVentana: 8, toleranciaPerdidaMs: 1500,
+    });
 
     function ajustesActuales(extra = {}) {
         return { ...AJUSTES_POR_DEFECTO, ...leerAjustesGuardados(), ...extra };
@@ -388,47 +409,115 @@ const DronSeguimiento = (() => {
     /** Regla del objeto en la mano (fracciones del recuadro de la persona). */
     const MANO = Object.freeze({
         margenLado: 0.25,      // puede salirse a los costados hasta 1/4 del ancho de la persona (brazo estirado)
-        desde: 0.2,            // a la altura de las manos: desde el 20 % del alto (pecho; abajo de la cara)...
+        desde: 0.2,            // un objeto chico, a la altura de las manos: desde el 20 % del alto (pecho; abajo de la cara)...
         hasta: 0.8,            // ...hasta el 80 % (cadera y brazos colgando)
-        altoMax: 0.6,          // mucho más chico que la persona: como mucho el 60 % de su alto...
+        altoMax: 0.6,          // "chico": como mucho el 60 % del alto de la persona...
         areaMax: 0.25,         // ...y el 25 % de su área
+        // Grande (cerca de la cámara, 11/12): vale si se cruza con el cuerpo (al menos el 30 % del objeto encima de
+        // la persona) o tapa parte de la cara, o si toca el borde de abajo o de un costado con la persona cortada.
+        cruceMin: 0.3,
+        areaMaxCerca: 1.0,     // pero no más grande que lo que se ve de la persona
+        caraAlto: 0.2,         // "la cara": el 20 % de arriba del recuadro de la persona
+        caraCruce: 0.25,       // tapa la cara si cubre el 25 % de esa parte...
+        caraAltoMin: 0.2,      // ...y no es diminuto (20 % del alto de la persona o más)
+        // Tapa el cuerpo: el recuadro de la persona termina donde empieza el objeto (se ve solo de la cintura o del
+        // pecho para arriba). El borde de arriba del objeto, en la mitad de abajo de la persona o hasta 10 % debajo,
+        // y al menos el 30 % de su ancho encima del de la persona.
+        tapaDesde: 0.4,
+        tapaMargen: 0.1,
+        tapaAncho: 0.3,
     });
 
+    /** Motivos de descarte de un candidato a objeto en la mano (en palabras, para el informe y el modo técnico). */
+    const MOTIVOS_MANO = Object.freeze({
+        mueble: 'no se lleva en la mano',
+        sinPersona: 'no hay una persona',
+        lejos: 'lejos de la persona',
+        grande: 'muy grande',
+        altura: 'muy arriba o muy abajo',
+        confianza: 'poca confianza',
+    });
+
+    const area = b => Math.max(0, b.w) * Math.max(0, b.h);
+    function interseccion(a, b) {
+        const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+        const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+        return ix * iy;
+    }
+
+    /** ¿El objeto `o` está en la mano de la persona `p`? @returns {{ok:true, distancia:number, cerca:boolean}|{ok:false, motivo:string}} */
+    function objetoEnManoDe(o, p, a) {
+        const borde = a?.margenBorde ?? 0.02;
+        const xMin = p.x - MANO.margenLado * p.w;
+        const xMax = p.x + p.w + MANO.margenLado * p.w;
+        // Dentro o tocando el borde: el recuadro del objeto se cruza con el de la persona (con el margen de los costados)
+        // (abajo, hasta un 10 % del alto: un objeto grande que tapa el cuerpo corta el recuadro de la persona donde empieza)
+        if (o.x > xMax || o.x + o.w < xMin || o.y > p.y + (1 + MANO.tapaMargen) * p.h || o.y + o.h < p.y) return { ok: false, motivo: MOTIVOS_MANO.lejos };
+        const cortadoAbajo = p.y + p.h >= 1 - borde;
+        const cortada = cortadoAbajo || p.y <= borde || p.x <= borde || p.x + p.w >= 1 - borde;
+        // Qué tan "en la mano" está: cerca de la mitad del cuerpo y de los costados (en altos de la persona)
+        const dy = Math.abs(o.cy - (p.y + 0.5 * p.h)) / p.h;
+        const dx = Math.min(Math.abs(o.cx - p.x), Math.abs(o.cx - (p.x + p.w)), Math.abs(o.cx - p.cx)) / p.h;
+        const grande = o.h > MANO.altoMax * p.h || area(o) > MANO.areaMax * area(p);
+        if (grande) {
+            // Cerca de la cámara: se ve enorme al lado de la persona
+            if (area(o) > MANO.areaMaxCerca * area(p)) return { ok: false, motivo: MOTIVOS_MANO.grande };
+            const cruza = interseccion(o, p) >= MANO.cruceMin * area(o);
+            const solapeX = Math.min(o.x + o.w, p.x + p.w) - Math.max(o.x, p.x);
+            const tapaCuerpo = solapeX >= MANO.tapaAncho * o.w && o.y >= p.y + MANO.tapaDesde * p.h && o.y <= p.y + (1 + MANO.tapaMargen) * p.h;
+            const tocaBorde = o.y + o.h >= 1 - borde || o.x <= borde || o.x + o.w >= 1 - borde;
+            if (cruza || tapaCuerpo || (cortada && tocaBorde)) return { ok: true, distancia: dx + dy, cerca: true };
+            return { ok: false, motivo: MOTIVOS_MANO.grande };
+        }
+        const cara = { x: p.x, y: p.y, w: p.w, h: MANO.caraAlto * p.h };
+        const tapaCara = o.h >= MANO.caraAltoMin * p.h && interseccion(o, cara) >= MANO.caraCruce * area(cara);
+        // Si la persona está cortada abajo (está cerca: se ve hasta la cintura), las manos pueden estar hasta el borde
+        const yMin = p.y + MANO.desde * p.h;
+        const yMax = p.y + (cortadoAbajo ? 1 : MANO.hasta) * p.h;
+        if (!tapaCara && (o.cy < yMin || o.cy > yMax)) return { ok: false, motivo: MOTIVOS_MANO.altura };
+        return { ok: true, distancia: dx + dy, cerca: false };
+    }
+
     /**
-     * Objetos que tiene en la mano alguna persona.
-     * Un objeto cuenta si: no es persona ni algo de NO_EN_LA_MANO; está dentro del recuadro de la persona o
-     * tocando su borde; su centro está a la altura de las manos (la mitad del cuerpo y los costados); y es mucho
-     * más chico que la persona. Si el recuadro de la persona está cortado abajo (está cerca: se ve hasta la
-     * cintura), las manos pueden estar hasta el borde de abajo.
+     * Clasifica los objetos: los que tiene en la mano alguna persona y los descartados, con el motivo.
+     * Un objeto cuenta si: no es persona ni algo de NO_EN_LA_MANO; se cruza con el recuadro de una persona (o lo
+     * toca por los costados); y, si es chico, está a la altura de las manos (o tapa la cara); si es grande (cerca de
+     * la cámara), se cruza con el cuerpo, le tapa el cuerpo (el recuadro de la persona termina donde empieza el
+     * objeto) o toca el borde de la imagen con la persona cortada. Con a.manoUmbral, los
+     * de menos confianza se descartan ("poca confianza").
      * @param {Array} candidatos normalizados (normalizarCandidato): personas (cara/cuerpo) y objetos
-     * @param {Object} a ajustes (margenBorde)
-     * @returns {Array<{objeto:Object, persona:Object, distancia:number}>} del más cercano a las manos al más lejano
+     * @param {Object} a ajustes (margenBorde, manoUmbral)
+     * @returns {{enMano:Array<{objeto, persona, distancia, cerca}>, descartados:Array<{objeto, motivo:string}>}}
+     */
+    function clasificarEnMano(candidatos, a) {
+        const personas = candidatos.filter(c => c.clase === 'person' && c.cuerpo).map(c => c.cuerpo);
+        const enMano = [];
+        const descartados = [];
+        for (const o of candidatos) {
+            if (o.tipo !== 'objeto') continue;
+            if (NO_EN_LA_MANO.has(o.clase)) { descartados.push({ objeto: o, motivo: MOTIVOS_MANO.mueble }); continue; }
+            if (!personas.length) { descartados.push({ objeto: o, motivo: MOTIVOS_MANO.sinPersona }); continue; }
+            let mejor = null;
+            let motivo = null;
+            for (const p of personas) {
+                const r = objetoEnManoDe(o, p, a);
+                if (r.ok && (!mejor || r.distancia < mejor.distancia)) mejor = { objeto: o, persona: p, distancia: r.distancia, cerca: r.cerca };
+                // De las personas que no lo tienen, el motivo más "cercano" (lejos < altura < grande)
+                if (!r.ok && (!motivo || motivo === MOTIVOS_MANO.lejos)) motivo = r.motivo;
+            }
+            if (!mejor) { descartados.push({ objeto: o, motivo }); continue; }
+            if ((o.conf ?? o.score ?? 0) < (a?.manoUmbral ?? 0)) { descartados.push({ objeto: o, motivo: MOTIVOS_MANO.confianza }); continue; }
+            enMano.push(mejor);
+        }
+        return { enMano: enMano.sort((x, y) => x.distancia - y.distancia), descartados };
+    }
+
+    /**
+     * Objetos que tiene en la mano alguna persona (ver clasificarEnMano).
+     * @returns {Array<{objeto:Object, persona:Object, distancia:number, cerca:boolean}>} del más cercano a las manos al más lejano
      */
     function objetosEnMano(candidatos, a) {
-        const personas = candidatos.filter(c => c.clase === 'person' && c.cuerpo).map(c => c.cuerpo);
-        const salida = [];
-        for (const o of candidatos) {
-            if (o.tipo !== 'objeto' || NO_EN_LA_MANO.has(o.clase)) continue;
-            let mejor = null;
-            for (const p of personas) {
-                if (o.h > MANO.altoMax * p.h || o.w * o.h > MANO.areaMax * p.w * p.h) continue;
-                const xMin = p.x - MANO.margenLado * p.w;
-                const xMax = p.x + p.w + MANO.margenLado * p.w;
-                // Dentro o tocando el borde: el recuadro del objeto se cruza con el de la persona (con el margen)
-                if (o.x > xMax || o.x + o.w < xMin || o.y > p.y + p.h || o.y + o.h < p.y) continue;
-                const cortadoAbajo = p.y + p.h >= 1 - (a?.margenBorde ?? 0.02);
-                const yMin = p.y + MANO.desde * p.h;
-                const yMax = p.y + (cortadoAbajo ? 1 : MANO.hasta) * p.h;
-                if (o.cy < yMin || o.cy > yMax) continue;
-                // Qué tan "en la mano" está: cerca de la mitad del cuerpo y de los costados (en altos de la persona)
-                const dy = Math.abs(o.cy - (p.y + 0.5 * p.h)) / p.h;
-                const dx = Math.min(Math.abs(o.cx - p.x), Math.abs(o.cx - (p.x + p.w)), Math.abs(o.cx - p.cx)) / p.h;
-                const distancia = dx + dy;
-                if (!mejor || distancia < mejor.distancia) mejor = { objeto: o, persona: p, distancia };
-            }
-            if (mejor) salida.push(mejor);
-        }
-        return salida.sort((x, y) => x.distancia - y.distancia);
+        return clasificarEnMano(candidatos, a).enMano;
     }
 
     /** Normaliza un candidato (los de las pruebas pueden venir sin tipo, conf, cara ni cuerpo). */
@@ -514,12 +603,13 @@ const DronSeguimiento = (() => {
     // ================================================================
     /**
      * Pasa el comando del seguidor por los límites del control real.
-     * Sin objetivo (buscando, confirmando o perdido) → todo en 0: el dron queda quieto (rc 0 0 0 0).
+     * Sin objetivo (buscando, confirmando o perdido) o "perdiendo" (no lo vio en el último análisis) → todo en 0:
+     * el dron queda quieto (rc 0 0 0 0). Solo 'siguiendo' lo mueve.
      * Nunca roll. Por debajo de la zona muerta, 0.
      * @returns {{lr:number, fb:number, ud:number, yaw:number}}
      */
     function comandoControlReal(cmd, estado, lim = LIMITES_CONTROL_REAL, escala = 1) {
-        const conObjetivo = estado === 'siguiendo' || estado === 'perdiendo';
+        const conObjetivo = estado === 'siguiendo';
         // escala (0 a 1) solo achica los límites (celular lento: factorVelocidad); nunca los agranda
         const e = Number.isFinite(escala) ? limitar(escala, 0, 1) : 1;
         const eje = (v, max) => {
@@ -552,12 +642,21 @@ const DronSeguimiento = (() => {
     //  - 'mano' (objeto en la mano): se confirma un objeto que alguien tiene en la mano (objetosEnMano). Una vez
     //    confirmado se recuerda su clase y su huella (MobileNet, la pone el orquestador con recordarHuella): desde
     //    ahí se lo sigue aunque se mueva y, si se pierde, se lo vuelve a buscar en cualquier lugar por la huella.
-    // Estados: 'buscando' → 'confirmando' (n/8) → 'siguiendo' <-> 'perdiendo' → 'perdido'
-    //  - Una detección CUENTA si su confianza es de 75 % o más (en "Mis objetos", el parecido con las fotos).
-    //  - Se confirma con 8 detecciones seguidas que cuentan, del mismo candidato.
-    //  - Siguiendo, se pierde con 3 fallas en las últimas 5 detecciones (falla: no aparece o no cuenta).
-    //  - Perdido: el control queda en 0. Se retoma solo algo cerca de donde estaba y dentro de 5 s
-    //    (confirmando otra vez); después hay que volver a elegir. En "Mis objetos" se lo busca en cualquier lugar.
+    // Estados: 'buscando' → 'confirmando' (n/3) → 'siguiendo' <-> 'perdiendo' → 'perdido' → (retoma) 'siguiendo'
+    // Reglas (decisiones de Luciano del 10/12; antes: 8 seguidas de 75 %, perdido con 3 de 5 y sin retomar pasados 5 s):
+    //  - Una detección CUENTA si su confianza es de 75 % o más (en "Mis objetos", el parecido con las fotos; en
+    //    "Objeto en la mano", 50 %: COCO ve con poca confianza a los objetos tapados por la mano).
+    //  - Confirma con 1 detección de 85 % o más, o con 3 seguidas que cuentan, del mismo candidato. En "Mis
+    //    objetos" y "Objeto en la mano", con 85 % hacen falta 2 (el parecido con las fotos y un objeto en la mano
+    //    se equivocan más que una persona de COCO); en "Objeto en la mano", por debajo de 85 %, 4 seguidas.
+    //  - Siguiendo, una falla (no aparece o no cuenta) lo pone en 'perdiendo': el dron frena (rc 0 0 0 0) pero el
+    //    objetivo no se suelta. Perdido solo si falló en la mayoría de los últimos análisis (3 de 5) Y pasaron 2 s
+    //    sin verlo: fallar 1 o 2 análisis seguidos no lo pierde.
+    //  - Perdido: el dron queda quieto y lo retoma SOLO, con 2 detecciones seguidas (o 1 de 85 %), sin tocar nada:
+    //    si hay una sola persona (u objeto de esa clase), es esa; si hay varias, la más parecida (posición y tamaño)
+    //    a la última que seguía, pero los primeros 5 s solo una cerca de donde estaba (en 5 s nadie se aleja mucho:
+    //    así no se pasa a otra persona que está al lado justo cuando la tapan). En "Mis objetos" y en el objeto en
+    //    la mano ya confirmado se lo busca en cualquier lugar por el parecido.
     //  - Tocar un recuadro (sembrar) elige ese candidato.
     // ================================================================
     class Selector {
@@ -582,6 +681,9 @@ const DronSeguimiento = (() => {
             this.claseMano = null;         // "Objeto en la mano": la clase del objeto confirmado
             this.huellasMano = [];         // y sus huellas (como mucho 5)
             this.candidatoFijado = null;   // el candidato con el que se confirmó (para sacarle la huella)
+            this._altas = 0;               // detecciones seguidas de alta confianza (85 % o más) del mismo candidato
+            this.confirmadas = 0;          // veces que confirmó un objetivo (sin contar las que lo retomó)
+            this.retomadas = 0;            // veces que lo retomó solo después de perderlo
             /** Con un celular lento la tolerancia por tiempo crece (la pone el orquestador: ~3 análisis) */
             this.toleranciaMinMs = 0;
         }
@@ -619,9 +721,40 @@ const DronSeguimiento = (() => {
             return c.conf;
         }
 
+        /** Confianza mínima para que una detección cuente (en "Mis objetos" se mira el parecido aparte). */
+        get _umbralCuenta() {
+            return this.meta.tipo === 'mano' ? this.a.manoUmbral : this.a.confirmacionUmbral;
+        }
+
+        /** Confianza mínima para que un candidato se tenga en cuenta. */
+        get _umbralMinimo() {
+            return this.meta.tipo === 'mano' ? Math.min(this.a.umbralConfianza, this.a.manoUmbral) : this.a.umbralConfianza;
+        }
+
+        /** Detecciones seguidas (entre 75 % y 85 %) para confirmar: lo que se muestra como "n/3". */
+        get confirmacionNecesaria() {
+            const normal = this.meta.tipo === 'mano' && !this.claseMano ? this.a.manoVentana : this.a.confirmacionVentana;
+            return this._perdido ? Math.min(this.a.retomarVentana, normal) : normal;
+        }
+
+        /** Detecciones seguidas de alta confianza para confirmar (Mis objetos y objeto en la mano: como mínimo 2). */
+        get _altasNecesarias() {
+            const n = this.a.confirmacionAltaVentana;
+            return this.meta.tipo === 'mio' || this.meta.tipo === 'mano' ? Math.max(2, n) : n;
+        }
+
+        /** true si lo está buscando para retomarlo (después de perderlo, sin que se lo eligiera de nuevo). */
+        get retomando() {
+            return this._perdido;
+        }
+
+        _tolerancia() {
+            return Math.max(this.a.toleranciaPerdidaMs, this.toleranciaMinMs || 0);
+        }
+
         _validos(candidatos) {
             const todos = candidatos.filter(c => c.w > 0 && c.h > 0).map(normalizarCandidato);
-            let validos = todos.filter(c => this._coincide(c) && (this.meta.tipo === 'mio' || c.conf >= this.a.umbralConfianza));
+            let validos = todos.filter(c => this._coincide(c) && (this.meta.tipo === 'mio' || c.conf >= this._umbralMinimo));
             if (this.meta.tipo === 'mano' && !this.claseMano) {
                 // Antes de confirmar: solo los objetos que alguien tiene en la mano
                 const enMano = new Set(objetosEnMano(todos, this.a).map(r => r.objeto));
@@ -675,19 +808,20 @@ const DronSeguimiento = (() => {
             this.objetivo = null;
             this.ultimaPosicion = null;
             this._perdido = false;
+            this._altas = 0;
             this._ventana = [];
             this._reiniciarConfirmacion();
         }
 
         _reiniciarConfirmacion() {
             this.confirmaciones = 0;
+            this._altas = 0;
             this._previo = null;
         }
 
-        /** Revisa la tolerancia de pérdida por tiempo (también entre detecciones). */
+        /** Revisa la tolerancia de pérdida por tiempo (también entre detecciones, por ejemplo si el análisis se traba). */
         revisarTiempo(t) {
-            const tolerancia = Math.max(this.a.toleranciaPerdidaMs, this.toleranciaMinMs || 0);
-            if ((this.estado === 'siguiendo' || this.estado === 'perdiendo') && t - this.ultimaVista > tolerancia) {
+            if ((this.estado === 'siguiendo' || this.estado === 'perdiendo') && t - this.ultimaVista > this._tolerancia()) {
                 this._perder(t);
             }
         }
@@ -703,20 +837,33 @@ const DronSeguimiento = (() => {
             else this._buscar(validos, t);
         }
 
+        /** Retomar por posición (persona u objeto de una clase): no en "Mis objetos" ni con la huella del objeto en la mano. */
+        get _retomaPorPosicion() {
+            return this._perdido && !!this.ultimaPosicion && this.meta.tipo !== 'mio' && !this._manoConHuella;
+        }
+
+        /**
+         * Perdido, con varias personas (u objetos de la clase) en la imagen: los primeros ventanaReadquisicionMs solo
+         * las que están cerca de donde estaba (el doble de lo que se acepta siguiendo); después, todas. Con una sola,
+         * es esa, esté donde esté.
+         */
+        _paraRetomar(cuentan, t) {
+            if (cuentan.length <= 1 || t - this.perdidoDesde > this.a.ventanaReadquisicionMs) return cuentan;
+            return cuentan.filter(c => this._costo(this.ultimaPosicion.ref, c) <= 2 * this.a.costoMaxAsociacion);
+        }
+
+        /** La más parecida a la última que seguía: posición y tamaño (cara con cara, cuerpo con cuerpo). */
+        _masParecido(cuentan) {
+            const ref = this.ultimaPosicion.ref;
+            return cuentan.reduce((m, c) => (this._costo(ref, c) < this._costo(ref, m) ? c : m));
+        }
+
         _buscar(validos, t) {
-            let elegibles = validos.filter(c => this._tamanoOk(c));
-            if (this._perdido && this.meta.tipo !== 'mio' && !this._manoConHuella) {
-                // Perdido: solo algo cerca de donde estaba y dentro de la ventana; si no, hay que volver a elegir
-                if (!this.ultimaPosicion || t - this.perdidoDesde > this.a.ventanaReadquisicionMs) {
-                    this.estado = 'perdido';
-                    this._reiniciarConfirmacion();
-                    return;
-                }
-                elegibles = elegibles.filter(c => this._costo(this.ultimaPosicion.ref, c) <= this.a.costoMaxAsociacion);
-            }
-            let cuentan = elegibles.filter(c => (this._conf(c) ?? -1) >= this.a.confirmacionUmbral);
+            const elegibles = validos.filter(c => this._tamanoOk(c));
+            let cuentan = elegibles.filter(c => (this._conf(c) ?? -1) >= (this.meta.tipo === 'mio' ? this.a.confirmacionUmbral : this._umbralCuenta));
             // El objeto en la mano ya confirmado (y perdido): solo cuenta lo que se le parece
             if (this._manoConHuella) cuentan = cuentan.filter(c => typeof c.sim === 'number' && c.sim >= this.a.confirmacionUmbral);
+            if (this._retomaPorPosicion) cuentan = this._paraRetomar(cuentan, t);
 
             if (this.meta.tipo === 'mio') {
                 this.coincidencias = cuentan.length;
@@ -738,16 +885,18 @@ const DronSeguimiento = (() => {
             let c = null;
             if (this._previo) c = this._mejor(this._previo, cuentan, this.a.costoMaxAsociacion);
             if (!c && this.semilla) c = Selector.enPunto(cuentan, this.semilla);
-            if (!c && !this.semilla) c = this._preferido(cuentan);
+            if (!c && !this.semilla) c = this._retomaPorPosicion ? this._masParecido(cuentan) : this._preferido(cuentan);
             if (!c) { sinCandidato(); return; }
 
             const mismo = this._previo && this._costo(this._previo, c) <= this.a.costoMaxAsociacion;
             this.confirmaciones = mismo ? this.confirmaciones + 1 : 1;
+            const alta = (this._conf(c) ?? 0) >= this.a.confirmacionAlta;
+            this._altas = alta ? (mismo ? this._altas + 1 : 1) : 0;
             const previo = this._previo;
             const dt = mismo ? (t - this._tPrevio) / 1000 : 0;
             this._previo = c;
             this._tPrevio = t;
-            if (this.confirmaciones >= this.a.confirmacionVentana) this._fijar(c, t, previo, dt);
+            if (this._altas >= this._altasNecesarias || this.confirmaciones >= this.confirmacionNecesaria) this._fijar(c, t, previo, dt);
             else this.estado = 'confirmando';
         }
 
@@ -761,6 +910,8 @@ const DronSeguimiento = (() => {
         }
 
         _fijar(c, t, previo, dt) {
+            if (this._perdido) this.retomadas++;
+            else this.confirmadas++;
             if (this.meta.tipo === 'mano' && !this.claseMano) this.claseMano = c.clase;
             this.candidatoFijado = c;
             const vx = previo && dt > 0 && previo.tipo === c.tipo ? (c.cx - previo.cx) / dt : 0;
@@ -790,8 +941,8 @@ const DronSeguimiento = (() => {
                 }
                 this.coincidencias = acierto ? 1 : 0;
             } else if (this.meta.tipo === 'mano') {
-                // Como siempre (75 %) y, cuando se lo compara (~1 s), que se parezca a lo que se confirmó
-                acierto = !!c && c.conf >= this.a.confirmacionUmbral;
+                // Con la confianza del objeto en la mano (50 %) y, cuando se lo compara (~1 s), que se parezca a lo confirmado
+                acierto = !!c && c.conf >= this.a.manoUmbral;
                 if (c && typeof c.sim === 'number') {
                     this._ultimaVerificacion = t;
                     acierto = acierto && c.sim >= this.a.confirmacionUmbral;
@@ -806,9 +957,11 @@ const DronSeguimiento = (() => {
                 this.ultimaVista = t;
                 this.estado = 'siguiendo';
             } else {
-                this.estado = 'perdiendo';
+                this.estado = 'perdiendo'; // el dron frena, pero el objetivo no se suelta
             }
-            if (this._ventana.filter(x => !x).length >= this.a.perdidaMinimo) this._perder(t);
+            // Perdido: falló en la mayoría de los últimos análisis Y hace un rato que no lo ve
+            const fallas = this._ventana.filter(x => !x).length;
+            if (fallas >= this.a.perdidaMinimo && t - this.ultimaVista >= this._tolerancia()) this._perder(t);
         }
 
         _perder(t) {
@@ -866,7 +1019,7 @@ const DronSeguimiento = (() => {
             if (this.meta.tipo === 'mano' && !this._manoConHuella) return []; // todavía no hay con qué comparar
             const validos = candidatos
                 .map((c, i) => ({ ...normalizarCandidato(c), i }))
-                .filter(c => c.conf >= this.a.umbralConfianza && c.w > 0 && c.h > 0)
+                .filter(c => c.conf >= this._umbralMinimo && c.w > 0 && c.h > 0)
                 .filter(c => this.meta.tipo !== 'mano' || c.clase === this.claseMano);
             if (this.estado === 'siguiendo' || this.estado === 'perdiendo') {
                 if (t - this._ultimaVerificacion < this.a.reverificarMs) return [];
@@ -903,7 +1056,8 @@ const DronSeguimiento = (() => {
             this.selector.revisarTiempo(t);
             const s = this.selector;
             let deseado = { yaw: 0, ud: 0, fb: 0 };
-            if ((s.estado === 'siguiendo' || s.estado === 'perdiendo') && s.objetivo) {
+            // Solo siguiendo: "perdiendo" (no lo vio en el último análisis) frena, sin soltar el objetivo
+            if (s.estado === 'siguiendo' && s.objetivo) {
                 const f = Controlador.factorVencimiento(t - s.ultimaVista, this.a);
                 const c = Controlador.comandoDeseado(s.objetivo, this.a);
                 deseado = { yaw: c.yaw * f, ud: c.ud * f, fb: c.fb * f };
@@ -1027,7 +1181,7 @@ const DronSeguimiento = (() => {
         else if (!(Math.max(d.personaCuadro || 0, d.caraCuadro || 0) > 0)) conclusion = 'El detector anda (reconoce la foto de prueba), pero no ve a nadie en la imagen: apuntá a una persona de frente, con buena luz.';
         else if (Math.max(d.personaCuadro || 0, d.caraCuadro || 0) < a.confirmacionUmbral) conclusion = `Ve una persona, pero con poca confianza (hace falta ${pc(a.confirmacionUmbral)}): acercate, mirá a la cámara o mejorá la luz.`;
         else if (d.ms && 1000 / d.ms < a.fpsMinReal) conclusion = 'Todo anda, pero lento: en vuelo, el dron no va a poder seguir al objetivo.';
-        else conclusion = 'Todo anda: si igual queda buscando, quedate quieto unos segundos de frente a la cámara (necesita 8 detecciones seguidas).';
+        else conclusion = `Todo anda: si igual queda buscando, quedate quieto unos segundos de frente a la cámara (necesita una detección de ${pc(a.confirmacionAlta)} o ${a.confirmacionVentana} seguidas de ${pc(a.confirmacionUmbral)}).`;
         return { items, conclusion };
     }
 
@@ -1075,6 +1229,89 @@ const DronSeguimiento = (() => {
     // Las reglas (75 %) se aplican después y no cambian.
     const PUNTAJE_MINIMO_CRUDO = 0.1;
 
+    // ================================================================
+    // Detección con COCO-SSD sin el paso final de la librería (11/12)
+    // coco-ssd.min.js, en cada análisis: corre el grafo con un bucle de preprocesamiento (executeAsync), lee a la
+    // CPU las 1917 × 90 puntuaciones (dataSync, bloquea la página), cambia el motor de WebGL a CPU y de vuelta, y
+    // suprime los recuadros repetidos usando minScore TAMBIÉN como superposición máxima: con 0,1, cualquier objeto
+    // que se superpusiera más de un 10 % con la persona (una botella en la mano, delante del cuerpo) se borraba.
+    // Acá: el mismo modelo y el mismo preprocesamiento (achicar a 300 × 300 sin alinear esquinas, como el grafo),
+    // pero se entra al grafo después del bucle (execute, sin esperas), la mejor clase de cada recuadro se calcula en
+    // la placa de video (se leen 1917 × 2 números en vez de 1917 × 90) y los repetidos se suprimen por clase (50 %).
+    // ================================================================
+    const COCO_ENTRADA = 'Preprocessor/map/TensorArrayStack/TensorArrayGatherV3';
+    /** Nombre de cada clase de COCO-SSD por su número (los huecos de COCO van en null). */
+    const COCO_CLASES = Object.freeze([null, 'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
+        'traffic light', 'fire hydrant', null, 'stop sign', 'parking meter', 'bench', 'bird', 'cat', 'dog', 'horse', 'sheep', 'cow',
+        'elephant', 'bear', 'zebra', 'giraffe', null, 'backpack', 'umbrella', null, null, 'handbag', 'tie', 'suitcase', 'frisbee',
+        'skis', 'snowboard', 'sports ball', 'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
+        'bottle', null, 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple', 'sandwich', 'orange', 'broccoli',
+        'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'chair', 'couch', 'potted plant', 'bed', null, 'dining table', null, null,
+        'toilet', null, 'tv', 'laptop', 'mouse', 'remote', 'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink',
+        'refrigerator', null, 'book', 'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush']);
+    const SUPERPOSICION_REPETIDOS = 0.5;
+
+    /** Superposición (intersección sobre unión) de dos recuadros [ymin, xmin, ymax, xmax]. */
+    function superposicion(a, b) {
+        const iy = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+        const ix = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+        const inter = ix * iy;
+        const union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+        return union > 0 ? inter / union : 0;
+    }
+
+    /**
+     * Recuadros finales a partir de la salida del modelo (pura, se prueba en Node).
+     * @param {ArrayLike<number>} puntajes mejor puntuación de cada recuadro (1917)
+     * @param {ArrayLike<number>|null} clases índice (0 a 89) de su mejor clase; null = todos son personas
+     * @param {ArrayLike<number>} cajas 1917 × 4: ymin, xmin, ymax, xmax normalizados
+     * @param {number} ancho @param {number} alto tamaño de la imagen analizada (px)
+     * @returns {Array<{bbox:number[], class:string, score:number}>} como coco-ssd: bbox = [x, y, ancho, alto] en px
+     */
+    function recuadrosCoco(puntajes, clases, cajas, ancho, alto, minScore = PUNTAJE_MINIMO_CRUDO, maxCajas = 20) {
+        const orden = [];
+        for (let i = 0; i < puntajes.length; i++) if (puntajes[i] >= minScore) orden.push(i);
+        orden.sort((p, q) => puntajes[q] - puntajes[p]);
+        const elegidos = [];
+        const salida = [];
+        for (const i of orden) {
+            if (salida.length >= maxCajas) break;
+            const clase = clases ? COCO_CLASES[clases[i] + 1] : 'person';
+            if (!clase) continue;
+            const c = [cajas[4 * i], cajas[4 * i + 1], cajas[4 * i + 2], cajas[4 * i + 3]];
+            // Repetido: el mismo objeto (misma clase) superpuesto 50 % o más con uno de más puntaje
+            if (elegidos.some(e => e.clase === clase && superposicion(e.c, c) >= SUPERPOSICION_REPETIDOS)) continue;
+            elegidos.push({ clase, c });
+            salida.push({ bbox: [c[1] * ancho, c[0] * alto, (c[3] - c[1]) * ancho, (c[2] - c[0]) * alto], class: clase, score: puntajes[i] });
+        }
+        return salida;
+    }
+
+    /**
+     * Detección con COCO-SSD (ver arriba). soloPersonas: solo se lee la puntuación de "persona" ("Seguir persona").
+     * @param {Object} detector el de cocoSsd.load() (usa su grafo, detector.model)
+     * @returns {Promise<Array<{bbox:number[], class:string, score:number}>>}
+     */
+    async function detectarCoco(detector, imagen, { minScore = PUNTAJE_MINIMO_CRUDO, maxCajas = 20, soloPersonas = false } = {}) {
+        const grafo = detector.model;
+        const ancho = imagen.videoWidth || imagen.naturalWidth || imagen.width;
+        const alto = imagen.videoHeight || imagen.naturalHeight || imagen.height;
+        const tensores = tf.tidy(() => {
+            const entrada = tf.image.resizeBilinear(tf.browser.fromPixels(imagen).toFloat().expandDims(0), [300, 300], false);
+            const [puntajes, cajas] = grafo.execute({ [COCO_ENTRADA]: entrada }, grafo.outputNodes);
+            const p = puntajes.squeeze([0]); // 1917 × 90
+            return soloPersonas
+                ? [p.slice([0, 0], [-1, 1]).reshape([-1]), null, cajas.reshape([-1])]
+                : [p.max(1), p.argMax(1), cajas.reshape([-1])];
+        });
+        try {
+            const [puntajes, clases, cajas] = await Promise.all(tensores.map(t => (t ? t.data() : null)));
+            return recuadrosCoco(puntajes, clases, cajas, ancho, alto, minScore, maxCajas);
+        } finally {
+            tensores.forEach(t => t?.dispose());
+        }
+    }
+
     let _detector = null;
 
     /**
@@ -1097,7 +1334,10 @@ const DronSeguimiento = (() => {
                         const float32 = tf.env().getBool('WEBGL_RENDER_FLOAT32_CAPABLE');
                         // Antes de cargar el modelo (los shaders se compilan con estos flags)
                         if (!float32) FLAGS_EMPAQUETADO.forEach(f => tf.env().set(f, false));
-                        gpu = { version: tf.env().getNumber('WEBGL_VERSION'), float32, empaquetado: tf.env().getBool('WEBGL_PACK') };
+                        // Prueba para placas Mali (ajuste del modo técnico): texturas de 16 bits, la mitad de datos a mover
+                        const texturas16 = ajustesActuales().texturas16 >= 1;
+                        if (texturas16) tf.env().set('WEBGL_FORCE_F16_TEXTURES', true);
+                        gpu = { version: tf.env().getNumber('WEBGL_VERSION'), float32, empaquetado: tf.env().getBool('WEBGL_PACK'), texturas16 };
                     } catch (_) { /* sin datos */ }
                 }
                 const modelo = await cocoSsd.load({ modelUrl: './libs/coco-ssd/model.json' });
@@ -1121,9 +1361,14 @@ const DronSeguimiento = (() => {
         await respiro();
         const c = document.createElement('canvas');
         c.width = ancho; c.height = alto;
-        await modelo.detect(c);
+        // Las dos formas de leer el resultado (con todas las clases y solo personas) usan programas distintos
+        await detectarCoco(modelo, c);
+        await detectarCoco(modelo, c, { soloPersonas: true });
         _calentados.add(clave);
     }
+
+    /** true con el modo técnico prendido (lo decide la app: clase modo-tecnico en el body). */
+    const modoTecnicoVisible = () => !!globalThis.document?.body?.classList.contains('modo-tecnico');
 
     /** Deja pasar lo que estaba esperando (datos del dron, toques) entre dos pasos pesados de la carga. */
     const respiro = () => new Promise(r => setTimeout(r, 0));
@@ -1213,7 +1458,7 @@ const DronSeguimiento = (() => {
          * @returns {Promise<{ms:number, crudos:Array, detecciones:Array, caras:Array}|null>} null si la fuente no tiene imagen.
          * crudos: en píxeles del lienzo analizado (miniatura); detecciones y caras: normalizadas a la imagen original.
          */
-        async detectar(fuente, caras = true) {
+        async detectar(fuente, caras = true, soloPersonas = false) {
             const t0 = performance.now();
             const m = this.prepararLienzo(fuente, this.canvas);
             if (!m) return null;
@@ -1222,7 +1467,7 @@ const DronSeguimiento = (() => {
             this.fuenteH = fuente.videoHeight || fuente.naturalHeight || fuente.height;
             this._medirBrillo(m);
             const t1 = performance.now();
-            const preds = await this.modelo.detect(this.canvas, 20, Math.min(PUNTAJE_MINIMO_CRUDO, this.a.umbralConfianza));
+            const preds = await detectarCoco(this.modelo, this.canvas, { minScore: Math.min(PUNTAJE_MINIMO_CRUDO, this.a.umbralConfianza), soloPersonas });
             const t2 = performance.now();
             let listaCaras = null; // null = no se buscaron en este cuadro
             if (caras && this.conCaras) {
@@ -1304,6 +1549,9 @@ const DronSeguimiento = (() => {
             this._tFinCalentamiento = 0;
             this._nAnalisis = 0;
             this._carasPrevias = null;   // última búsqueda de caras {caras, personas} (para moverlas con el cuerpo)
+            this._sinCaras = 0;          // análisis seguidos sin buscar caras
+            this._ultimaMano = null;     // "Objeto en la mano": lo que vio COCO en el último análisis y por qué lo descartó
+            this._crudos = [];           // todas las detecciones del último análisis (modo técnico: se dibujan todas)
             this._ciclo = 0;             // número de activación (el ciclo de análisis de una activación vieja se corta solo)
             this._ocupado = false;       // hay un análisis en curso
             this._fps = 0;
@@ -1432,6 +1680,9 @@ const DronSeguimiento = (() => {
             this._tFinCalentamiento = 0;
             this._nAnalisis = 0;
             this._carasPrevias = null;
+            this._sinCaras = 0;
+            this._ultimaMano = null;
+            this._crudos = [];
             this._cicloInferencia(++this._ciclo);
             this._timerControl = setInterval(() => this._tickControl(), Math.round(1000 / 15));
         }
@@ -1445,6 +1696,7 @@ const DronSeguimiento = (() => {
             if (this.seguidor) this.seguidor.comando = { yaw: 0, ud: 0, fb: 0 };
             if (typeof this.onComando === 'function') this.onComando({ yaw: 0, ud: 0, fb: 0 }, this.info('apagado'));
             this._ultimosCandidatos = [];
+            this._crudos = [];
             this._limpiarDebug();
         }
 
@@ -1456,7 +1708,13 @@ const DronSeguimiento = (() => {
                 estado,
                 nombre: s ? s.nombre : (this.objeto ? this.objeto.nombre : 'Persona'),
                 confirmaciones: s ? s.confirmaciones : 0,
-                confirmacionVentana: this.ajustes.confirmacionVentana,
+                confirmacionVentana: s ? s.confirmacionNecesaria : this.ajustes.confirmacionVentana,
+                retomando: !!s?.retomando,
+                confirmadas: s ? s.confirmadas : 0,
+                retomadas: s ? s.retomadas : 0,
+                nAnalisis: this._nAnalisis,
+                // "Objeto en la mano": lo que vio COCO en el último análisis, con lo que hizo con cada uno
+                manoVistos: this._ultimaMano,
                 backend: this.vision.backend,
                 conCaras: this.vision.conCaras,
                 fps: Math.round(this._fps * 10) / 10,
@@ -1511,8 +1769,8 @@ const DronSeguimiento = (() => {
             const meta = this._meta();
             if (meta.tipo === 'mano') {
                 const s = this.seguidor?.selector;
-                if (s?.claseMano) return candidatos.filter(c => c.clase === s.claseMano && c.conf >= this.ajustes.confirmacionUmbral).length;
-                return objetosEnMano(candidatos.map(normalizarCandidato), this.ajustes).filter(r => r.objeto.conf >= this.ajustes.confirmacionUmbral).length;
+                if (s?.claseMano) return candidatos.filter(c => c.clase === s.claseMano && c.conf >= this.ajustes.manoUmbral).length;
+                return objetosEnMano(candidatos.map(normalizarCandidato), this.ajustes).length;
             }
             return candidatos.filter(c => (meta.tipo === 'persona' ? c.clase === 'person' : c.clase === meta.clase)
                 && c.conf >= this.ajustes.confirmacionUmbral).length;
@@ -1588,10 +1846,16 @@ const DronSeguimiento = (() => {
                 await this.vision.calentar(this.fuente);
                 if (!this._vigente(ciclo)) return;
                 const meta = this._meta();
-                // "Seguir persona": la cara cada carasCada análisis; en los demás se la mueve con el cuerpo
-                const buscarCaras = meta.tipo === 'persona' && this._nAnalisis % Math.max(1, this.ajustes.carasCada) === 0;
+                // "Seguir persona": la cara cada carasCada análisis mientras busca o confirma, y cada carasCadaSiguiendo
+                // una vez que la sigue (BlazeFace es el segundo modelo); en los demás se la mueve con el cuerpo
+                const siguiendo = ['siguiendo', 'perdiendo'].includes(this.seguidor.estado);
+                const cada = Math.max(1, siguiendo ? this.ajustes.carasCadaSiguiendo : this.ajustes.carasCada);
+                const buscarCaras = meta.tipo === 'persona' && (!this._carasPrevias || this._sinCaras + 1 >= cada);
+                this._sinCaras = buscarCaras ? 0 : this._sinCaras + 1;
                 this._nAnalisis++;
-                this._inferenciaEnCurso = this.vision.detectar(this.fuente, buscarCaras);
+                // Con una persona solo se lee la puntuación de "persona" (salvo en el modo técnico, que dibuja todo)
+                const soloPersonas = meta.tipo === 'persona' && !modoTecnicoVisible();
+                this._inferenciaEnCurso = this.vision.detectar(this.fuente, buscarCaras, soloPersonas);
                 const r = await this._inferenciaEnCurso;
                 if (!this._vigente(ciclo)) return;
                 const t = performance.now();
@@ -1608,6 +1872,8 @@ const DronSeguimiento = (() => {
                         if (!r.caras) this._carasPrevias = { caras, personas };
                     }
                     const candidatos = combinarPersonas(detecciones, caras, this.ajustes);
+                    this._crudos = r.detecciones;
+                    this._ultimaMano = meta.tipo === 'mano' ? this._vistosEnMano(candidatos) : null;
                     const comparar = this.objeto || (meta.tipo === 'mano' && this._conHuellas);
                     if (comparar) await this._compararConObjeto(candidatos);
                     if (!this._vigente(ciclo)) return;
@@ -1640,6 +1906,22 @@ const DronSeguimiento = (() => {
 
         _vigente(ciclo) {
             return this.activo && ciclo === this._ciclo;
+        }
+
+        /**
+         * "Objeto en la mano": cada objeto que vio COCO con su confianza y qué se hizo con él ("en la mano" o el motivo
+         * del descarte). Ya confirmado, los de la clase confirmada se siguen esté donde esté.
+         * @returns {Array<{clase:string, conf:number, motivo:string}>}
+         */
+        _vistosEnMano(candidatos) {
+            const s = this.seguidor?.selector;
+            const { enMano, descartados } = clasificarEnMano(candidatos.map(normalizarCandidato), this.ajustes);
+            const vistos = [
+                ...enMano.map(r => ({ clase: r.objeto.clase, conf: r.objeto.conf, x: r.objeto.x, y: r.objeto.y, motivo: r.cerca ? 'en la mano, cerca de la cámara' : 'en la mano' })),
+                ...descartados.map(r => ({ clase: r.objeto.clase, conf: r.objeto.conf, x: r.objeto.x, y: r.objeto.y, motivo: r.motivo })),
+            ];
+            if (s?.claseMano) vistos.forEach(v => { if (v.clase === s.claseMano && !v.motivo.startsWith('en la mano')) v.motivo = 'el objeto confirmado'; });
+            return vistos.sort((x, y) => y.conf - x.conf);
         }
 
         /** Promedio (EMA) del tiempo de cada parte del análisis, para el modo técnico. */
@@ -1734,11 +2016,11 @@ const DronSeguimiento = (() => {
                 if (!m) return { ok: false, error: 'No hay imagen para analizar.' };
                 const resumen = preds => preds.map(p => ({ clase: p.class, score: p.score })).sort((a, b) => b.score - a.score);
                 let t0 = performance.now();
-                const webgl = resumen(await this.vision.modelo.detect(lienzo, 20, PUNTAJE_MINIMO_CRUDO));
+                const webgl = resumen(await detectarCoco(this.vision.modelo, lienzo));
                 const msWebgl = Math.round(performance.now() - t0);
                 await tf.setBackend('cpu');
                 t0 = performance.now();
-                const cpu = resumen(await this.vision.modelo.detect(lienzo, 20, PUNTAJE_MINIMO_CRUDO));
+                const cpu = resumen(await detectarCoco(this.vision.modelo, lienzo));
                 const msCpu = Math.round(performance.now() - t0);
                 return { ok: true, webgl, cpu, msWebgl, msCpu, tamano: `${m.cw}×${m.ch}`, backendAnterior: anterior };
             } catch (e) {
@@ -1782,7 +2064,7 @@ const DronSeguimiento = (() => {
                     d.congelada = antes.every((x, i) => x === despues[i]);
                     // 2. Lo que ve en el cuadro actual (todo desde el 10 %)
                     const t0 = performance.now();
-                    const preds = await v.modelo.detect(lienzo, 20, PUNTAJE_MINIMO_CRUDO);
+                    const preds = await detectarCoco(v.modelo, lienzo);
                     const caras = v.conCaras ? await DronCaras.detectar(lienzo, PUNTAJE_MINIMO_CRUDO) : [];
                     d.ms = performance.now() - t0;
                     d.personaCuadro = mejorPersona(preds);
@@ -1791,11 +2073,11 @@ const DronSeguimiento = (() => {
                 // 3. Foto de prueba con la placa de video y, si no da bien, con el procesador
                 if (fotoPrueba) {
                     if (!fotoPrueba.complete) await new Promise(r => { fotoPrueba.onload = r; fotoPrueba.onerror = r; });
-                    d.pruebaPersona = mejorPersona(await v.modelo.detect(fotoPrueba, 20, PUNTAJE_MINIMO_CRUDO));
+                    d.pruebaPersona = mejorPersona(await detectarCoco(v.modelo, fotoPrueba));
                     d.pruebaCara = v.conCaras ? mejorCara(await DronCaras.detectar(fotoPrueba, PUNTAJE_MINIMO_CRUDO)) : 0;
                     if (d.pruebaPersona < this.ajustes.umbralConfianza && anterior !== 'cpu') {
                         await tf.setBackend('cpu');
-                        d.pruebaPersonaCpu = mejorPersona(await v.modelo.detect(fotoPrueba, 20, PUNTAJE_MINIMO_CRUDO));
+                        d.pruebaPersonaCpu = mejorPersona(await detectarCoco(v.modelo, fotoPrueba));
                     }
                 } else {
                     d.pruebaPersona = 0;
@@ -1854,16 +2136,38 @@ const DronSeguimiento = (() => {
                 ctx.fillText(texto, ex + pad, ey + alto - Math.round(pad / 2));
             };
             const pc = v => `${Math.round(v * 100)} %`;
+            // Modo técnico: todo lo que ve COCO, aunque no se use; con "Objeto en la mano", por qué se descartó cada uno
+            const tecnico = modoTecnicoVisible();
+            const motivo = c => {
+                if (!tecnico || !this._ultimaMano) return '';
+                const v = this._ultimaMano.find(m => m.clase === c.clase && Math.abs(m.x - c.x) < 1e-6 && Math.abs(m.y - c.y) < 1e-6);
+                return v ? ` · ${v.motivo}` : '';
+            };
+            const minimo = this._meta().tipo === 'mano' ? Math.min(this.ajustes.umbralConfianza, this.ajustes.manoUmbral) : this.ajustes.umbralConfianza;
 
             for (const c of candidatos) {
-                if (c.conf < this.ajustes.umbralConfianza) continue;
+                if (c.conf < minimo) continue;
                 if (ob && this._esObjetivo(c, ob)) continue;
                 const nombre = this.objeto && typeof c.sim === 'number' ? `«${this.objeto.nombre}»` : nombreEspanol(c.clase);
                 const conf = this.objeto && typeof c.sim === 'number' ? c.sim : c.conf;
                 ctx.strokeStyle = 'rgba(147, 197, 253, 0.9)';
                 ctx.lineWidth = Math.max(2, fw / 320);
                 ctx.strokeRect(c.x * fw, c.y * fh, c.w * fw, c.h * fh);
-                etiqueta(c.x * fw, c.y * fh, c.w * fw, `${nombre} ${pc(conf)}`, 'rgba(147, 197, 253, 0.95)');
+                etiqueta(c.x * fw, c.y * fh, c.w * fw, `${nombre} ${pc(conf)}${motivo(c)}`, 'rgba(147, 197, 253, 0.95)');
+            }
+            if (tecnico) {
+                // Lo que no se dibujó arriba: poca confianza u otras clases (con una persona solo se usan personas)
+                const usados = this._meta().tipo === 'persona' ? d => d.clase === 'person' && d.score >= minimo : d => d.score >= minimo;
+                ctx.setLineDash([6, 4]);
+                for (const d of this._crudos) {
+                    if (usados(d)) continue;
+                    ctx.strokeStyle = 'rgba(203, 213, 225, 0.8)';
+                    ctx.lineWidth = Math.max(1, fw / 480);
+                    ctx.strokeRect(d.x * fw, d.y * fh, d.w * fw, d.h * fh);
+                    const n = normalizarCandidato({ ...d, tipo: d.clase === 'person' ? 'cuerpo' : 'objeto' });
+                    etiqueta(d.x * fw, d.y * fh, d.w * fw, `${nombreEspanol(d.clase)} ${pc(d.score)}${motivo(n)}`, 'rgba(203, 213, 225, 0.9)');
+                }
+                ctx.setLineDash([]);
             }
             if (ob) {
                 const color = s.estado === 'siguiendo' ? '#22c55e' : '#f59e0b';
@@ -1955,15 +2259,17 @@ const DronSeguimiento = (() => {
                 if (info.mano) return { titulo: 'Buscando un objeto en la mano de la persona', texto: 'El dron queda quieto. Que la persona muestre el objeto (una botella, un celular, una taza) a la altura de las manos.', color: 'advertencia' };
                 return { titulo: 'Buscando objetivo...', texto: 'Apuntá a una persona u objeto, o tocá un recuadro para elegirlo.', color: 'advertencia' };
             case 'confirmando':
+                if (info.retomando) return { titulo: `Retomando: ${n} (${info.confirmaciones}/${info.confirmacionVentana})`, texto: 'Lo volvió a ver: lo retoma solo.', color: 'advertencia' };
                 return { titulo: `Confirmando: ${n} (${info.confirmaciones}/${info.confirmacionVentana})`, texto: 'Mantenelo en cuadro un momento.', color: 'advertencia' };
             case 'siguiendo':
-            case 'perdiendo':
                 return { titulo: `Siguiendo: ${n}`, texto: info.objetivo?.tipo === 'cara' ? 'Sigue la cara.' : info.objetivo?.tipo === 'cuerpo' ? 'No ve la cara: sigue el cuerpo.'
                     : info.mano ? 'Sigue ese objeto aunque la persona lo mueva.' : 'Sigue el objeto.', color: 'exito' };
+            case 'perdiendo':
+                return { titulo: `Siguiendo: ${n}`, texto: 'No lo vio recién: el dron frena y espera a volver a verlo.', color: 'advertencia' };
             case 'perdido':
                 return { titulo: 'Objetivo perdido', texto: info.mano || info.objeto
                     ? 'El dron queda quieto. Si el objeto vuelve a aparecer, lo sigue otra vez.'
-                    : 'El dron queda quieto. Si vuelve a aparecer cerca, lo sigue otra vez; si no, tocá un recuadro o Seguir persona.', color: 'error' };
+                    : 'El dron queda quieto. Si vuelve a aparecer, lo retoma solo.', color: 'error' };
             default:
                 return { titulo: 'Seguimiento detenido', texto: 'Tocá Seguir persona o Seguir objeto.', color: '' };
         }
@@ -1980,9 +2286,9 @@ const DronSeguimiento = (() => {
             case 'buscando':
                 if (info.objeto && info.noEncuentra) return { texto: `No encuentro ${n}`, color: 'error' };
                 return { texto: info.mano ? 'Buscando objeto en la mano' : 'Buscando objetivo', color: 'advertencia' };
-            case 'confirmando': return { texto: `Confirmando ${info.confirmaciones}/${info.confirmacionVentana}`, color: 'advertencia' };
-            case 'siguiendo':
-            case 'perdiendo': return { texto: `Siguiendo: ${n}`, color: 'exito' };
+            case 'confirmando': return { texto: `${info.retomando ? 'Retomando' : 'Confirmando'} ${info.confirmaciones}/${info.confirmacionVentana}`, color: 'advertencia' };
+            case 'siguiendo': return { texto: `Siguiendo: ${n}`, color: 'exito' };
+            case 'perdiendo': return { texto: `Siguiendo: ${n} (frena)`, color: 'advertencia' };
             case 'perdido': return { texto: 'Objetivo perdido', color: 'error' };
             default: return { texto: 'Seguimiento apagado', color: '' };
         }
@@ -2030,7 +2336,8 @@ const DronSeguimiento = (() => {
             const lineas = [
                 `Visión (backend): ${backend} · ${info.fps} FPS (análisis por segundo) · ${info.inferenciaMs ?? '--'} ms por análisis${demora}`,
                 `Tiempos (ms): ${textoRendimiento(info)}${info.liviano ? ' · imagen más chica (celular lento)' : ''}`,
-                `Caras (BlazeFace): ${info.conCaras ? 'sí' : 'no cargó'} · estado: ${info.estado} · que cuentan (75 % o más): ${info.candidatos}`,
+                `Caras (BlazeFace): ${info.conCaras ? 'sí' : 'no cargó'} · estado: ${info.estado}${info.retomando ? ' (retomando)' : ''} · que cuentan: ${info.candidatos} · confirmó ${info.confirmadas ?? 0}, retomó ${info.retomadas ?? 0}`,
+                info.manoVistos?.length ? `En la mano: ${info.manoVistos.slice(0, 4).map(v => `${nombreEspanol(v.clase)} ${Math.round(v.conf * 100)} % (${v.motivo})`).join(' · ')}` : '',
                 `Comando calculado (rc, de -100 a 100): ${comandoEnNumeros(info.comando)}`,
                 img ? `Imagen: cámara ${img.fuente} → modelo ${img.analizada}${img.bordes ? ' con bordes' : ''} · brillo ${img.brillo ?? '--'}${gpu}` : '',
                 info.imagenNegra ? 'ATENCIÓN: al modelo le llega una imagen negra' : '',
@@ -2097,6 +2404,8 @@ const DronSeguimiento = (() => {
     Seguimiento.combinarPersonas = combinarPersonas;
     Seguimiento.nombreEspanol = nombreEspanol;
     Seguimiento.objetosEnMano = objetosEnMano;
+    Seguimiento.clasificarEnMano = clasificarEnMano;
+    Seguimiento.MOTIVOS_MANO = MOTIVOS_MANO;
     Seguimiento.NO_EN_LA_MANO = NO_EN_LA_MANO;
     Seguimiento.comandoControlReal = comandoControlReal;
     Seguimiento.factorVelocidad = factorVelocidad;
@@ -2111,6 +2420,8 @@ const DronSeguimiento = (() => {
     Seguimiento.restaurarAjustes = restaurarAjustes;
     Seguimiento.decidirSeguimiento = decidirSeguimiento;
     Seguimiento.cargarDetector = cargarDetector;
+    Seguimiento.detectarCoco = detectarCoco;
+    Seguimiento.recuadrosCoco = recuadrosCoco;
     Seguimiento.estadoCorto = estadoCorto;
     Seguimiento.textoRendimiento = textoRendimiento;
     Seguimiento.proyectarCaras = proyectarCaras;

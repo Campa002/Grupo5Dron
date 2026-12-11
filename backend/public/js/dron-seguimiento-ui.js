@@ -331,7 +331,10 @@ const DronPantallaSeguimiento = (() => {
         /** Cambió el estado del selector: se anota en el historial lo importante. */
         cambioDeEstado(nuevo, anterior, info) {
             if (nuevo === 'siguiendo' && anterior !== 'perdiendo') {
-                this.agregarHistorial('exito', `Siguiendo: ${info.nombre}${info.objetivo?.tipo === 'cara' ? ' (cara)' : ''}`, pc(info.objetivo?.conf));
+                // Lo retomó solo después de perderlo (sin tocar nada) o lo confirmó
+                const retomo = (info.retomadas || 0) > (this._retomadasVistas || 0);
+                this._retomadasVistas = info.retomadas || 0;
+                this.agregarHistorial('exito', `${retomo ? 'Retomó solo' : 'Siguiendo'}: ${info.nombre}${info.objetivo?.tipo === 'cara' ? ' (cara)' : ''}`, pc(info.objetivo?.conf));
             } else if (nuevo === 'perdido') {
                 this.agregarHistorial('error', `Objetivo perdido${info?.nombre ? `: ${info.nombre}` : ''}`, '');
             }
