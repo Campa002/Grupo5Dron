@@ -28,8 +28,9 @@ const App = (() => {
     // Rutas que existen (cualquier otra, por ejemplo la vieja #/acerca o #/aula, va al inicio)
     const RUTAS_VALIDAS = ['inicio', ...RUTAS_DRON];
 
-    // Pantallas de prueba y diagnóstico: solo con el modo técnico (sin él, van al inicio)
-    const RUTAS_TECNICAS = ['prueba-tello', 'sensores', 'seguimiento', 'config-dron'];
+    // Pantallas de prueba y diagnóstico: solo con el modo técnico (sin él, van al inicio).
+    // "Probar seguimiento" (#/seguimiento, cámara del celular) está en el menú normal desde el 11/12 (decisión de Luciano).
+    const RUTAS_TECNICAS = ['prueba-tello', 'sensores', 'config-dron'];
 
     // Modo técnico: muestra lo que sirve para probar y diagnosticar (elementos .solo-tecnico y RUTAS_TECNICAS).
     // Arranca apagado. Se prende y se apaga tocando 5 veces seguidas el título de la app ([data-titulo-app]).
@@ -237,6 +238,13 @@ const App = (() => {
         }
     }
 
+    /** "Versión: rama · commit · fecha" (la escribe el CI en js/version.js) o "Versión local" (sin compilar). */
+    function textoVersion() {
+        const v = typeof VERSION_APP !== 'undefined' ? VERSION_APP : null;
+        if (!v?.rama) return 'Versión local';
+        return `Versión: ${[v.rama, v.commit, v.fecha].filter(Boolean).join(' · ')}`;
+    }
+
     /**
      * Router SPA: analiza el hash actual y monta la vista correspondiente.
      */
@@ -283,6 +291,7 @@ const App = (() => {
         if (miNavegacion !== navegacionActual) return;
         contenedor.innerHTML = html;
         contenedor.querySelectorAll('[data-aviso-web]').forEach(el => { el.textContent = Plataforma.AVISO_WEB; });
+        contenedor.querySelectorAll('[data-version-app]').forEach(el => { el.textContent = textoVersion(); });
         paginaActual = destino;
 
         // 4. Actualizar enlaces activos en menú lateral
@@ -537,6 +546,7 @@ const App = (() => {
         const ensayoTitulo = q('#seg-ensayo-titulo');
         const ensayoDetalle = q('#seg-ensayo-detalle');
         const rendimiento = q('#seg-rendimiento');
+        const analisis = q('#seg-analisis');
         const EJES = [['giro', 'Giro', 'tri-izq', 'tri-der'], ['altura', 'Altura', 'tri-abajo', 'tri-arriba'], ['avance', 'Avance', 'tri-abajo', 'tri-arriba']];
         const filasEje = {};
         q('#seg-ensayo-barras').replaceChildren(...EJES.map(([clave, nombre]) => {
@@ -567,7 +577,8 @@ const App = (() => {
                 const f = filasEje[clave];
                 f.relleno.style.left = `${b.rel < 0 ? 50 + b.rel * 50 : 50}%`;
                 f.relleno.style.width = `${Math.abs(b.rel) * 50}%`;
-                const texto = b.rc === 0 ? 'quieto' : `${b.texto} ${Math.abs(b.rc)}`;
+                // El número del rc, solo en el modo técnico
+                const texto = b.rc === 0 ? 'quieto' : (modoTecnico() ? `${b.texto} ${Math.abs(b.rc)}` : b.texto);
                 if (f.texto !== texto) {
                     f.texto = texto;
                     textoConIcono(f.valor, b.rc === 0 ? '' : (b.rc < 0 ? icoNeg : icoPos), texto);
@@ -710,7 +721,10 @@ const App = (() => {
             if (info.estado === 'apagado' || ahora - tPintado >= 200) {
                 tPintado = ahora;
                 pintarEnsayo(info.estado === 'apagado' ? null : d);
-                rendimiento.textContent = info.estado === 'apagado' ? 'Detecciones por segundo: -' : `Rendimiento: ${DronSeguimiento.textoRendimiento(info)}`;
+                const apagado = info.estado === 'apagado';
+                analisis.textContent = apagado ? 'Análisis por segundo: -'
+                    : `Análisis por segundo: ${info.calentando ? 'preparando…' : String(info.fps || 0).replace('.', ',')}`;
+                rendimiento.textContent = apagado ? 'Tiempos: -' : `Tiempos: ${DronSeguimiento.textoRendimiento(info)}`;
             }
             pantalla.actualizar(info, `Comando que mandaría en el aire: ${DronSeguimiento.textoRc(sim.ejes)} (no se manda)`);
             panelTecnico?.actualizar(info);

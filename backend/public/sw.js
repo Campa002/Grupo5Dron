@@ -9,7 +9,7 @@
  */
 
 // Subir este número cuando cambie la lista de recursos precacheados
-const CACHE_NAME = 'grupo5dron-v17';
+const CACHE_NAME = 'grupo5dron-v18';
 
 // Si la red tarda más que esto y hay copia en caché, se usa la copia (la red sigue actualizando en segundo plano)
 const ESPERA_RED_MS = 3000;
@@ -24,6 +24,7 @@ const RECURSOS_ESTATICOS = [
     'libs/bootstrap/fonts/bootstrap-icons.woff2',
     'css/app.css',
     'js/app.js',
+    'js/version.js',
     'js/avisos.js',
     'js/plataforma.js',
     'js/dron-adaptadores.js',

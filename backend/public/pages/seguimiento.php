@@ -2,8 +2,9 @@
 <div class="seguimiento-pagina">
     <header class="mb-4">
         <p class="etiqueta">Sin volar</p>
-        <h1 class="h3 fw-bold text-uppercase">Seguimiento</h1>
-        <p class="text-body-secondary mb-0">Probá el seguimiento con la cámara del celular, apoyado quieto como si fuera el dron. Calcula lo mismo que la cabina, pero nunca manda nada al dron.</p>
+        <h1 class="h3 fw-bold text-uppercase">Probar seguimiento</h1>
+        <p class="fw-semibold mb-1">Prueba con la cámara del celular: no mueve el dron.</p>
+        <p class="text-body-secondary mb-0">Apoyá el celular quieto, como si fuera el dron, y mirá qué haría.</p>
         <p class="small text-body-secondary mt-2 mb-0">La cámara del celular no es la del Tello: las distancias (1,7 m con la cara, 2 m con el cuerpo, 1,5 m con un objeto) son aproximadas.</p>
     </header>
 
@@ -25,7 +26,7 @@
                         <span id="seg-chip-estado" class="badge" hidden></span>
                     </div>
                     <div class="sobre-imagen__grupo sobre-imagen__grupo--der">
-                        <span id="seg-chip-fps" class="badge" hidden></span>
+                        <span id="seg-chip-fps" class="badge solo-tecnico" hidden></span>
                     </div>
                 </div>
                 <div id="seg-aviso" class="caja-video__aviso">Tocá Seguir persona o Seguir objeto para prender la cámara.</div>
@@ -39,7 +40,9 @@
                 <p class="h5 fw-bold mb-1 ensayo__titulo" id="seg-ensayo-titulo">Tocá Seguir persona o Seguir objeto.</p>
                 <p class="small text-body-secondary mb-2" id="seg-ensayo-detalle"></p>
                 <div class="d-grid gap-2 mb-2" id="seg-ensayo-barras"></div>
-                <p class="small font-monospace text-body-secondary mb-2" id="seg-rendimiento">Detecciones por segundo: -</p>
+                <p class="small mb-0" id="seg-analisis">Análisis por segundo: -</p>
+                <p class="small text-body-secondary mb-2">Con menos de 3, el dron se quedaría quieto.</p>
+                <p class="small font-monospace text-body-secondary mb-2 solo-tecnico" id="seg-rendimiento">Tiempos: -</p>
                 <p class="small text-body-secondary mb-2">Con la cámara delantera, izquierda y derecha son las de la cámara (del dron), no las tuyas.</p>
                 <button id="btn-seg-informe" class="btn btn-outline-primary w-100">Copiar informe</button>
             </div>

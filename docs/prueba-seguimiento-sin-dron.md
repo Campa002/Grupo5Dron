@@ -1,13 +1,13 @@
 # Probar el seguimiento sin el dron (con la cámara del celular)
 
-La pantalla **Seguimiento** usa el mismo código que la cabina: el mismo detector, la misma forma de elegir a quién seguir y el mismo cálculo de cómo se movería el dron (con los mismos límites y el mismo freno si el celular va lento). La diferencia es que **nunca manda nada al dron**: solo muestra lo que haría si estuviera en el aire.
+La pantalla **Probar seguimiento** usa el mismo código que la cabina: el mismo detector, la misma forma de elegir a quién seguir y el mismo cálculo de cómo se movería el dron (con los mismos límites y el mismo freno si el celular va lento). La diferencia es que **nunca manda nada al dron**: solo muestra lo que haría si estuviera en el aire.
 
 La cámara del celular no es la del Tello: las distancias (1,7 m con la cara, 2 m con el cuerpo, 1,5 m con un objeto) son aproximadas.
 
 ## Antes de empezar
 
-1. Abrí la app del dron. Prendé el modo técnico: tocá 5 veces seguidas el título de arriba.
-2. Abrí el menú y entrá a **Seguimiento con la cámara**.
+1. Abrí la app del dron. Fijate abajo de la pantalla de inicio qué versión dice (por ejemplo, "Versión: prueba-seguimiento-sin-dron · ...").
+2. En el inicio tocá **Probar seguimiento con la cámara** (o abrí el menú y entrá a **Probar seguimiento**). No hace falta el modo técnico.
 3. Elegí la cámara:
    - **Cámara trasera:** el celular "es el dron" y otra persona se para enfrente.
    - **Cámara delantera:** podés probar solo, mirando la pantalla. Ojo: izquierda y derecha son las de la cámara (las del dron), no las tuyas. Si das un paso hacia tu derecha, el dron gira a **su** izquierda.
@@ -58,8 +58,8 @@ Tocá **Seguir objeto**, dejá elegido **"Objeto en la mano"** y tocá **Seguir 
 
 Al terminar cada prueba (antes de cambiar de cámara o de salir), tocá **Copiar informe** y pegalo en el chat. Trae todo esto, pero anotá también lo que viste:
 
-- **Detecciones por segundo** (el número de "Rendimiento", también arriba a la derecha del video). Con menos de 3, el dron se quedaría quieto ("Quieto: analizando").
-- **Tiempos** de COCO, caras y huella, en milisegundos.
+- **Análisis por segundo** (abajo de las barras). Con menos de 3, el dron se quedaría quieto ("Quieto: analizando").
+- **Tiempos** de cada parte del análisis: se ven con el modo técnico (tocá 5 veces seguidas el título de arriba) y siempre van en el informe.
 - **Si confirma** (llega a 8/8) y **cuánto tarda** (el informe dice "la primera a los N s").
 - **Si se pierde seguido** sin que salgas de cuadro (el informe dice cuántas veces).
 - Si alguna frase no coincide con lo que hiciste (por ejemplo, dice "derecha" cuando te moviste a la izquierda de la imagen).

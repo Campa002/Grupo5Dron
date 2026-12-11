@@ -5,6 +5,9 @@
  *   node scripts/build-apk.js         para el APK -> capacitor/www/
  *   node scripts/build-apk.js esp32   para el ESP32 -> dist/esp32-dron/ (sin los modelos de detección: no entran)
  *
+ * Con las variables VERSION_RAMA y VERSION_COMMIT (las pone el CI) escribe js/version.js con la rama, el commit
+ * corto y la fecha, para que la app muestre qué versión es.
+ *
  * En el APK no hay PHP: Capacitor solo sirve archivos. Por eso:
  *  - index.php se convierte en index.html sin sus bloques PHP;
  *  - las páginas (pages/*.php) se copian con el mismo nombre (la app las pide como .php)
@@ -79,6 +82,18 @@ for (const nombre of paginas) {
         console.log(`  pages/${nombre}: se quitaron bloques PHP (en el APK no hay PHP)`);
         fs.writeFileSync(ruta, limpio, 'utf8');
     }
+}
+
+// Versión (la escribe el CI: VERSION_RAMA y VERSION_COMMIT). Sin esas variables queda la del repo: "versión local"
+if (process.env.VERSION_RAMA) {
+    const version = {
+        rama: process.env.VERSION_RAMA,
+        commit: String(process.env.VERSION_COMMIT || '').slice(0, 7),
+        fecha: new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' }),
+    };
+    fs.writeFileSync(path.join(wwwDir, 'js', 'version.js'),
+        `// Escrito por scripts/build-apk.js al compilar\nconst VERSION_APP = Object.freeze(${JSON.stringify(version)});\n`, 'utf8');
+    console.log(`  Versión: ${version.rama} · ${version.commit} · ${version.fecha}`);
 }
 
 // ESP32: sin modelos ni TensorFlow (no entran en 4 MB) y con el seguimiento apagado

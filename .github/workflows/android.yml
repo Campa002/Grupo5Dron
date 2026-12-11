@@ -3,11 +3,12 @@ name: Build APK Android (Capacitor)
 # Jobs: verificar (sintaxis, referencias y pruebas), build-apk (APK del dron), build-apk-aula (APK del aula),
 # sketch-aula (firmware del ESP32 con arduino-cli y los archivos de la web) y publicar (Releases, solo al mergear a main).
 
+# En CUALQUIER pull request (apunte a la rama que apunte), en push a main y a mano. Publicar en Releases
+# sigue siendo SOLO en push a main (job publicar); a mano en otra rama, solo el pre-release de prueba.
 on:
   push:
     branches: [ "main", "master" ]
   pull_request:
-    branches: [ "main", "master", "prueba-en-clase" ]
   workflow_dispatch:
 
 # Acciones en versiones con Node 24 (las de Node 20 están obsoletas en GitHub).
@@ -97,7 +98,11 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 5. Preparar www/ estático
+      # La versión que muestra la app al pie del Inicio: rama, commit corto y fecha (en un PR, la de la rama del PR)
+      - name: 5. Preparar www/ estático (con la versión)
+        env:
+          VERSION_RAMA: ${{ github.head_ref || github.ref_name }}
+          VERSION_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           node scripts/build-apk.js dron
 
