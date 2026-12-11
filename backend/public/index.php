@@ -50,11 +50,11 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
                 <div class="list-group list-group-flush">
                     <a href="#/inicio" class="list-group-item list-group-item-action py-3 menu-lateral__enlace" data-pagina="inicio">Inicio</a>
                     <a href="#/dron" class="list-group-item list-group-item-action py-3 menu-lateral__enlace" data-pagina="dron">Cabina</a>
+                    <a href="#/seguimiento" class="list-group-item list-group-item-action py-3 menu-lateral__enlace con-seguimiento" data-pagina="seguimiento">Probar seguimiento</a>
                     <a href="#/config-dron" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="config-dron">Configuración</a>
                     <!-- Modo técnico: pantallas de prueba y diagnóstico -->
                     <a href="#/prueba-tello" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="prueba-tello">Prueba Tello</a>
                     <a href="#/sensores" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico" data-pagina="sensores">Sensores</a>
-                    <a href="#/seguimiento" class="list-group-item list-group-item-action py-3 menu-lateral__enlace solo-tecnico con-seguimiento" data-pagina="seguimiento">Seguimiento con la cámara</a>
                 </div>
             </div>
         </div>
@@ -73,6 +73,8 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
 
     <!-- Módulo del dron, sensores y configuración -->
     <!-- Diferencia entre la web y el APK: solo en este archivo -->
+    <script src="js/version.js"></script>
+    <script src="js/avisos.js"></script>
     <script src="js/plataforma.js"></script>
     <script src="js/dron-adaptadores.js"></script>
     <script src="js/dron-joystick.js"></script>
@@ -81,8 +83,10 @@ date_default_timezone_set('America/Argentina/Buenos_Aires');
     <script src="libs/tfjs/tf.min.js"></script>
     <script src="libs/coco-ssd/coco-ssd.min.js"></script>
     <script src="js/dron-caras.js"></script>
+    <script src="js/dron-nanotrack.js"></script>
     <script src="js/dron-seguimiento.js"></script>
     <script src="js/dron-seguimiento-ui.js"></script>
+    <script src="js/dron-ensayo.js"></script>
     <script src="js/dron-objetos.js"></script>
     <script src="js/dron-video.js"></script>
     <script src="js/config-dron.js"></script>

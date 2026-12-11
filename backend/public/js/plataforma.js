@@ -19,6 +19,14 @@ const Plataforma = {
         return window.Capacitor?.Plugins?.DronNative || null;
     },
 
+    /**
+     * true si es la app instalada pero le falta el plugin DronNative (APK mal armado): la cabina lo dice
+     * en vez de "no se encuentra el dron".
+     */
+    get faltaPlugin() {
+        return !!window.Capacitor?.isNativePlatform?.() && !this.pluginDron();
+    },
+
     /** false en la web que sirve el ESP32 (build-apk.js esp32): los modelos no entran, el seguimiento queda en el APK. */
     SEGUIMIENTO: true,
 

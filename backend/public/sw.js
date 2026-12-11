@@ -9,7 +9,7 @@
  */
 
 // Subir este número cuando cambie la lista de recursos precacheados
-const CACHE_NAME = 'grupo5dron-v15';
+const CACHE_NAME = 'grupo5dron-v19';
 
 // Si la red tarda más que esto y hay copia en caché, se usa la copia (la red sigue actualizando en segundo plano)
 const ESPERA_RED_MS = 3000;
@@ -24,6 +24,8 @@ const RECURSOS_ESTATICOS = [
     'libs/bootstrap/fonts/bootstrap-icons.woff2',
     'css/app.css',
     'js/app.js',
+    'js/version.js',
+    'js/avisos.js',
     'js/plataforma.js',
     'js/dron-adaptadores.js',
     'js/dron-joystick.js',
@@ -37,8 +39,12 @@ const RECURSOS_ESTATICOS = [
     'libs/blazeface/model.json',
     'libs/blazeface/group1-shard1of1.bin',
     'js/dron-caras.js',
+    'js/dron-nanotrack.js',
+    'libs/nanotrack/nanotrack.json',
+    'libs/nanotrack/nanotrack-pesos.bin',
     'js/dron-seguimiento.js',
     'js/dron-seguimiento-ui.js',
+    'js/dron-ensayo.js',
     'js/dron-objetos.js',
     'libs/mobilenet/model.json',
     'libs/mobilenet/group1-shard1of1.bin',

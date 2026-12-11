@@ -221,6 +221,35 @@ body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 .rac-estado[data-color="exito"] .rac-estado__titulo { color: var(--bs-success); }
 .rac-estado[data-color="error"] .rac-estado__titulo { color: var(--bs-danger); }
 .rac-modo--real { color: var(--bs-warning) !important; }
+
+/* ---------- Prueba sin dron: qué haría el dron (dron-ensayo.js), una barra por eje ---------- */
+.ensayo__titulo[data-mueve="1"] { color: var(--bs-success); }
+.ensayo-eje {
+    display: grid;
+    grid-template-columns: 3.75rem minmax(0, 1fr) 7rem;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+}
+.ensayo-eje__pista {
+    position: relative;
+    height: 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--bs-secondary-bg);
+    overflow: hidden;
+}
+.ensayo-eje__pista::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--bs-border-color);
+}
+.ensayo-eje__relleno { position: absolute; top: 0; bottom: 0; background: var(--bs-primary); }
+.ensayo-eje__valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .progress-bar[data-cuenta="si"] { background-color: var(--bs-success); }
 .rac { grid-template-columns: minmax(0, 1fr); } /* lo largo se corta en varias líneas, no ensancha la página */
 .rac-historial { max-height: 14rem; overflow-y: auto; }
@@ -271,8 +300,10 @@ body.sin-seguimiento #btn-aterrizar { grid-column: 1 / -1; }
 body.en-cabina { --cab-pad: 0.5rem; }
 /* Abajo no hace falta más margen: el espacio para EMERGENCIA lo agrega .cab-reserva (lo mide dron.js) */
 body.en-cabina main { --bs-gutter-x: calc(2 * var(--cab-pad)); max-width: 90rem; padding-bottom: 0.5rem !important; }
-body.en-cabina .toast-contenedor { top: 4rem; bottom: auto; }
-body.en-cabina .toast-contenedor .toast { pointer-events: none; }
+/* Avisos en la cabina: nunca sobre el estado (conexión, batería, altura) ni sobre EMERGENCIA. En vertical, justo
+   arriba de EMERGENCIA (EMERGENCIA mide 3,5rem y está a 0,5rem del borde); acostado, en la barra del título. */
+body.en-cabina .toast-contenedor { top: auto; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
+body.en-cabina .toast-contenedor .toast { pointer-events: none; padding: 0.5rem 0.75rem; font-size: 0.875rem; }
 .cab-btn-menu { display: none; }
 
 /* EMERGENCIA: fija abajo en vertical, arriba a la derecha con el celular acostado; por encima de todo */
@@ -440,7 +471,9 @@ body.en-cabina .toast-contenedor .toast { pointer-events: none; }
 @media (orientation: landscape) and (max-height: 500px) {
     body.en-cabina > .navbar { display: none !important; }
     body.en-cabina main { max-width: none; min-height: 100vh; padding: 0.25rem var(--cab-pad) 0.5rem !important; }
-    body.en-cabina .toast-contenedor { top: auto; bottom: 0.5rem; width: 44%; }
+    /* En la barra, entre el menú y EMERGENCIA (12rem + márgenes): tapa solo el título */
+    body.en-cabina .toast-contenedor { top: 0.375rem; bottom: auto; left: 3.5rem; right: 13.5rem; width: auto; transform: none; }
+    body.en-cabina .toast-contenedor .toast { min-height: 3rem; max-height: 3rem; overflow: hidden; padding: 0.25rem 0.6rem; font-size: 0.8125rem; line-height: 1.2; align-items: center; }
     body.en-cabina .cab-btn-menu { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; }
     .cab-barra { position: sticky; top: 0; z-index: 900; min-height: 3.25rem; padding-right: 12.5rem; background: var(--bs-body-bg); }
     .cab-emergencia { left: auto; right: 0.5rem; top: 0.375rem; bottom: auto; width: 12rem; min-height: 3rem; font-size: 1rem; }
@@ -495,8 +528,30 @@ body.cab-completa .cab-vuelo-completa {
 body.cab-completa .cab-mando { bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
 body.cab-completa .cab-mando--izq, body.cab-completa .cab-esquina--izq { left: calc(0.5rem + env(safe-area-inset-left, 0px)); }
 body.cab-completa .cab-mando--der, body.cab-completa .cab-esquina--der { right: calc(0.5rem + env(safe-area-inset-right, 0px)); }
-body.cab-completa .toast-contenedor { top: 4rem; bottom: auto; }
+/* Pantalla completa: abajo al centro, encima de Despegar/Aterrizar y EMERGENCIA y entre las cruces */
+body.cab-completa .toast-contenedor { top: auto; bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px)); left: 50%; right: auto; width: min(17rem, calc(100% - 2rem)); transform: translateX(-50%); }
+body.cab-completa .toast-contenedor .toast { max-height: none; }
 /* Pantalla angosta (no giró): Despegar/Aterrizar y EMERGENCIA quedan debajo de las cruces */
 @media (max-width: 559.98px) {
     body.cab-completa .cab-mando { bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
+    /* Parado, el video 4:3 queda en el medio: el aviso va debajo del estado, sobre la franja negra de arriba */
+    body.cab-completa .toast-contenedor { top: 3rem; bottom: auto; }
 }
+
+/* Panel para copiar a mano (cuando el portapapeles no anda). Debajo de EMERGENCIA (2500): nunca la tapa */
+.panel-copia {
+    position: fixed;
+    inset: 0;
+    z-index: 2400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(2, 6, 23, 0.75);
+}
+.panel-copia__caja { width: 100%; max-width: 40rem; max-height: calc(100dvh - 2rem); overflow: auto; }
+.panel-copia__texto { min-height: 8rem; height: 40vh; max-height: 22rem; font-size: 0.8125rem; resize: vertical; }
+.panel-copia .btn { min-height: 44px; }
+
+/* "Mostrar un objeto": botones + y − del tamaño del cuadro guía */
+.rac-guia__btn { min-width: 44px; min-height: 44px; font-size: 1.25rem; line-height: 1; font-weight: 700; }

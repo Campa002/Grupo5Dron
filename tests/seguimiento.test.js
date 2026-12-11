@@ -72,12 +72,13 @@ test('persona a la izquierda: gira a la izquierda', () => {
     assert.ok(ultimo(reg).comando.yaw < 0);
 });
 
-test('persona que se aleja: avanza; que se acerca: retrocede', () => {
+test('persona que se aleja: avanza; que se acerca: queda en el lugar (no retrocede)', () => {
     const lejos = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, 0.2, t / 3000))]);
     assert.ok(ultimo(lejos).comando.fb > 0, 'avanza');
     assert.ok(ultimo(lejos).comando.fb <= A.velMaxAvance + EPS, 'avance acotado');
-    const cerca = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, 0.75, t / 3000))]);
-    assert.ok(ultimo(cerca).comando.fb < 0, 'retrocede');
+    // Se acerca: el recuadro crece 15 puntos más que el ideal (sin cortarse arriba ni abajo)
+    const cerca = simular(4000, t => [persona(0.5, 0.5, interpolar(A.alturaObjetivo, Math.min(0.94, A.alturaObjetivo + 0.15), t / 3000))]);
+    assert.equal(ultimo(cerca).comando.fb, 0, 'no retrocede');
 });
 
 test('persona arriba del centro: sube; recuadro cortado arriba: no sube ni baja', () => {
@@ -88,8 +89,8 @@ test('persona arriba del centro: sube; recuadro cortado arriba: no sube ni baja'
     assert.equal(ultimo(cortado).comando.ud, 0);
 });
 
-test('un falso positivo de un solo cuadro no fija un objetivo', () => {
-    const reg = simular(2000, t => (t === 0 ? [persona(0.9, 0.5, 0.45)] : []));
+test('un falso positivo de un solo cuadro (menos de 85 %) no fija un objetivo', () => {
+    const reg = simular(2000, t => (t === 0 ? [persona(0.9, 0.5, 0.45, 0.8)] : []));
     assert.ok(reg.every(r => r.estado === 'buscando' || r.estado === 'confirmando'));
     assert.equal(ultimo(reg).estado, 'buscando');
     assert.ok(reg.every(r => r.comando.yaw === 0));
@@ -122,16 +123,17 @@ test('cruce de dos personas del mismo tamaño: sigue a la que venía siguiendo (
     assert.ok(ultimo(reg).objetivo.cx > 0.7, 'termina sobre la persona que iba hacia la derecha');
 });
 
-test('si desaparece: con 3 fallas de las últimas 5 pasa a "perdido" y el comando queda en 0 en el acto', () => {
+test('si desaparece: "perdiendo" (frena sin soltarlo) y perdido con la mayoría de fallas y 2 s sin verlo', () => {
     const corte = 2000;
-    const reg = simular(5000, t => (t < corte ? [persona(0.9, 0.5, 0.45)] : []));
+    const reg = simular(6000, t => (t < corte ? [persona(0.9, 0.5, 0.45)] : []));
     assert.ok(en(reg, corte - 70).comando.yaw > 0, 'antes del corte giraba');
-    assert.equal(en(reg, corte + 200).estado, 'perdiendo', 'con 1 o 2 fallas se está perdiendo');
+    assert.equal(en(reg, corte + 500).estado, 'perdiendo', 'con 3 fallas pero menos de 2 s, se está perdiendo');
+    assert.ok(en(reg, corte + 500).objetivo, 'perdiendo: el objetivo no se suelta');
+    assert.deepEqual(en(reg, corte + 500).comando, { yaw: 0, ud: 0, fb: 0 }, 'perdiendo: frena (el comando decae a 0)');
     const primerPerdido = reg.find(r => r.estado === 'perdido');
     assert.ok(primerPerdido, 'pasa a perdido');
-    // 8 detecciones por segundo: la tercera falla llega ~375 ms después del corte
-    assert.ok(primerPerdido.t >= corte + 250 && primerPerdido.t <= corte + 3 * 125 + 70,
-        `pasa a perdido con la tercera falla (${Math.round(primerPerdido.t - corte)} ms después del corte)`);
+    assert.ok(primerPerdido.t >= corte - 125 + A.toleranciaPerdidaMs && primerPerdido.t <= corte + A.toleranciaPerdidaMs + 150,
+        `pasa a perdido a los ~2 s sin verlo (${Math.round(primerPerdido.t - corte)} ms después del corte)`);
     assert.deepEqual(primerPerdido.comando, { yaw: 0, ud: 0, fb: 0 }, 'perdido: rc 0 0 0 0 en el acto');
     assert.ok(reg.filter(r => r.t > primerPerdido.t).every(r => r.estado === 'perdido'), 'no se mueve solo: sigue perdido');
     assert.deepEqual(ultimo(reg).comando, { yaw: 0, ud: 0, fb: 0 }, 'queda quieto');
@@ -146,26 +148,71 @@ test('2 fallas de cada 5 no lo dan por perdido', () => {
     assert.ok(despues.some(r => r.estado === 'perdiendo'));
 });
 
-test('perdido: no se engancha a otra persona que aparece lejos', () => {
+test('perdido: con una sola persona en la imagen la retoma sola, aunque aparezca en otro lugar', () => {
     const reg = simular(9000, t => {
         if (t < 2000) return [persona(0.8, 0.5, 0.45)];
-        if (t < 4500) return [];
-        return [persona(0.2, 0.5, 0.45)];
+        if (t < 5000) return [];
+        return [persona(0.2, 0.5, 0.45, 0.8)];
     });
-    assert.equal(ultimo(reg).estado, 'perdido');
-    assert.deepEqual(ultimo(reg).comando, { yaw: 0, ud: 0, fb: 0 });
+    assert.ok(reg.some(r => r.estado === 'perdido'));
+    assert.equal(ultimo(reg).estado, 'siguiendo');
+    assert.ok(ultimo(reg).objetivo.cx < 0.3, 'sigue a la persona donde apareció');
 });
 
-test('perdido: si reaparece cerca y dentro de la ventana, lo retoma', () => {
-    const reg = simular(7000, t => (t < 2000 || t >= 4500 ? [persona(0.8, 0.5, 0.45)] : []));
+test('perdido: si reaparece, la retoma con 2 detecciones (o 1 de 85 %), sin confirmar de nuevo desde cero', () => {
+    const vuelve = 5000;
+    // 80 %: hacen falta 2 seguidas (a 8 por segundo, ~125 ms)
+    const reg = simular(7000, t => (t < 2000 || t >= vuelve ? [persona(0.8, 0.5, 0.45, 0.8)] : []));
+    const retoma = reg.find(r => r.t >= vuelve && r.estado === 'siguiendo');
+    assert.ok(retoma && retoma.t <= vuelve + 2 * 125 + 70, `la retoma enseguida (${retoma && Math.round(retoma.t - vuelve)} ms)`);
+    // 90 %: con 1 alcanza
+    const reg2 = simular(7000, t => (t < 2000 || t >= vuelve ? [persona(0.8, 0.5, 0.45, 0.9)] : []));
+    const retoma2 = reg2.find(r => r.t >= vuelve && r.estado === 'siguiendo');
+    assert.ok(retoma2 && retoma2.t <= vuelve + 125 + 70);
+});
+
+test('perdido: también la retoma pasados los 5 s', () => {
+    const fin = 2000 + A.toleranciaPerdidaMs + A.ventanaReadquisicionMs + 3000;
+    const reg = simular(fin + 2000, t => (t < 2000 || t >= fin ? [persona(0.8, 0.5, 0.45)] : []));
     assert.ok(reg.some(r => r.estado === 'perdido'));
     assert.equal(ultimo(reg).estado, 'siguiendo');
 });
 
-test('perdido: pasada la ventana de readquisición, no retoma solo', () => {
-    const fin = 2000 + A.toleranciaPerdidaMs + A.ventanaReadquisicionMs + 1000;
-    const reg = simular(fin + 2000, t => (t < 2000 || t >= fin ? [persona(0.8, 0.5, 0.45)] : []));
-    assert.equal(ultimo(reg).estado, 'perdido');
+test('perdido con varias personas: los primeros 5 s solo una cerca de donde estaba; después, la más parecida', () => {
+    // Seguía a una a la derecha (cx 0,85, alto 0,3); aparecen dos lejos de ahí
+    const varias = () => [persona(0.05, 0.5, 0.3, 0.9), persona(0.2, 0.5, 0.25, 0.9)];
+    const reg = simular(6000, t => (t < 2000 ? [persona(0.85, 0.5, 0.3)] : t < 4300 ? [] : varias()));
+    assert.equal(en(reg, 5500).estado, 'perdido', 'en los primeros 5 s no se engancha con alguien lejos');
+    assert.deepEqual(en(reg, 5500).comando, { yaw: 0, ud: 0, fb: 0 });
+    // Pasados los 5 s, la más parecida (más cerca de donde estaba y de tamaño parecido): la de cx 0,2
+    const reg2 = simular(12000, t => (t < 2000 ? [persona(0.85, 0.5, 0.3)] : t < 4300 ? [] : varias()));
+    assert.equal(ultimo(reg2).estado, 'siguiendo');
+    assert.ok(Math.abs(ultimo(reg2).objetivo.cx - 0.2) < 0.05, 'retoma la más parecida');
+    // Una que está cerca de donde estaba, entre varias: la retoma enseguida
+    const reg3 = simular(7000, t => (t < 2000 ? [persona(0.85, 0.5, 0.3)] : t < 4300 ? [] : [persona(0.15, 0.5, 0.3), persona(0.8, 0.5, 0.3)]));
+    assert.equal(en(reg3, 5000).estado, 'siguiendo');
+    assert.ok(en(reg3, 5000).objetivo.cx > 0.7);
+});
+
+test('no la pierde por fallar 1 o 2 análisis seguidos (a 3 por segundo)', () => {
+    // A 3 análisis por segundo, faltan 2 seguidos de cada 5: ~0,7 s sin verla, menos que los 2 s
+    const reg = simular(9000, t => (t > 2000 && [1, 2].includes(Math.round(t / 333) % 5) ? [] : [persona(0.6, 0.5, 0.45)]), { fps: 3 });
+    assert.ok(reg.filter(r => r.t > 2000).every(r => r.estado === 'siguiendo' || r.estado === 'perdiendo'), 'nunca perdido');
+});
+
+test('confirma con 1 detección de 85 % o más; entre 75 % y 85 %, con 3 seguidas', () => {
+    const s = new Seguimiento.Selector(A);
+    s.actualizar([persona(0.5, 0.5, 0.45, 0.9)], 0);
+    assert.equal(s.estado, 'siguiendo', 'una de 90 % alcanza');
+    const s2 = new Seguimiento.Selector(A);
+    s2.actualizar([persona(0.5, 0.5, 0.45, 0.8)], 0);
+    assert.equal(s2.estado, 'confirmando');
+    assert.equal(s2.confirmacionNecesaria, 3);
+    s2.actualizar([persona(0.5, 0.5, 0.45, 0.8)], 125);
+    assert.equal(s2.estado, 'confirmando');
+    s2.actualizar([persona(0.5, 0.5, 0.45, 0.8)], 250);
+    assert.equal(s2.estado, 'siguiendo', 'con 3 de 80 %');
+    assert.equal(s2.confirmadas, 1);
 });
 
 test('aceleración gradual: el comando no cambia más rápido que lo permitido', () => {
@@ -210,7 +257,7 @@ test('detección atrasada (inferencia trabada): el comando decae aunque el objet
 
 test('condiciones para seguir en vuelo', () => {
     const ok = { enVuelo: true, alturaCm: 120, bateria: 80, telemetriaOk: true, backend: 'webgl', fps: 8 };
-    assert.deepEqual(Seguimiento.condicionesControlReal(ok, A), { ok: true, motivos: [] });
+    assert.deepEqual(Seguimiento.condicionesControlReal(ok, A), { ok: true, motivos: [], lento: false });
     const casos = [
         [{ enVuelo: false }, 'no está en vuelo'],
         [{ alturaCm: 50 }, 'altura menor'],
@@ -221,11 +268,15 @@ test('condiciones para seguir en vuelo', () => {
         [{ telemetriaOk: false }, 'datos del dron'],
         [{ backend: 'cpu' }, 'analizar la imagen rápido'],
         [{ fps: 2 }, 'muy lento'],
+        [{ calentando: true }, 'preparando el análisis'],
     ];
     for (const [cambio, texto] of casos) {
         const r = Seguimiento.condicionesControlReal({ ...ok, ...cambio }, A);
         assert.equal(r.ok, false, JSON.stringify(cambio));
         assert.ok(r.motivos.some(m => m.includes(texto)), `${JSON.stringify(cambio)} → ${r.motivos}`);
+        // "lento" solo cuando falta velocidad de análisis (la cabina muestra "Analizando…")
+        const deVelocidad = 'backend' in cambio || 'fps' in cambio || 'calentando' in cambio;
+        assert.equal(r.lento, deVelocidad, JSON.stringify(cambio));
     }
 });
 
@@ -290,7 +341,11 @@ test('los valores por defecto están dentro de sus propios rangos', () => {
     const r = Seguimiento.validarAjustes(editables);
     assert.equal(r.ok, true, r.errores.join(' | '));
     assert.equal(A.confirmacionUmbral, 0.75, 'criterio tipo RAC: 75 %');
-    assert.equal(A.confirmacionVentana, 8, 'criterio tipo RAC: 8 detecciones');
+    assert.equal(A.confirmacionVentana, 3, 'entre 75 % y 85 %: 3 detecciones seguidas (10/12)');
+    assert.equal(A.confirmacionAlta, 0.85, 'con 85 % o más alcanza 1 (10/12)');
+    assert.equal(A.confirmacionAltaVentana, 1);
+    assert.equal(A.retomarVentana, 2, 'retomar: 2 detecciones');
+    assert.equal(A.toleranciaPerdidaMs, 2000, 'perdido: ~2 s sin verlo');
     assert.equal(A.perdidaVentana, 5);
     assert.equal(A.perdidaMinimo, 3);
 });
@@ -301,7 +356,7 @@ test('registro por cuadro: CSV con detección, comando y telemetría', () => {
     seg._tActivacion = 0;
     for (let i = 0; i < 10; i++) {
         const t = i * 125;
-        const cands = Seguimiento.combinarPersonas([persona(0.8, 0.5, 0.45)], [], A);
+        const cands = Seguimiento.combinarPersonas([persona(0.8, 0.5, 0.45, 0.8)], [], A);
         seg._ultimosCandidatos = cands;
         seg.seguidor.procesarDeteccion(cands, t);
         seg.seguidor.tickControl(t);
@@ -373,17 +428,13 @@ test('recuadros: del lienzo con bordes a la imagen original, recortados a [0, 1]
     assert.ok(Math.abs(r3.w - 55 / 270) < 1e-9);
 });
 
-test('reglas de RAC editables, con los valores acordados (75 %, 8 detecciones, 3 de 5)', () => {
+test('reglas editables, con los valores acordados (75 % / 3 seguidas, 85 % / 1, retomar con 2, 3 de 5)', () => {
     const mis = Object.entries(Seguimiento.RANGOS).filter(([, r]) => r.grupo === 'Reglas (como RAC)').map(([k]) => k).sort();
-    assert.deepEqual(mis, ['confirmacionUmbral', 'confirmacionVentana', 'perdidaMinimo', 'perdidaVentana']);
+    assert.deepEqual(mis, ['confirmacionAlta', 'confirmacionAltaVentana', 'confirmacionUmbral', 'confirmacionVentana',
+        'manoUmbral', 'manoVentana', 'perdidaMinimo', 'perdidaVentana', 'retomarVentana']);
+    assert.ok(Seguimiento.validarAjustes({ confirmacionUmbral: 0.8, confirmacionAlta: 0.78 }).ok === false, '85 % no puede ser menos que 75 %');
     assert.equal(A.maxComparar, 3);
     assert.equal(A.reverificarMs, 1000);
-});
-
-test('cartel de la cámara del celular en palabras: qué haría el dron', () => {
-    assert.equal(Seguimiento.describirComando({ yaw: 0, ud: 0, fb: 0 }), 'se quedaría quieto');
-    assert.equal(Seguimiento.describirComando({ yaw: 0.2, ud: 0, fb: 0.1 }), 'avanzaría, giraría a la derecha');
-    assert.equal(Seguimiento.describirComando({ yaw: -0.2, ud: -0.1, fb: -0.1 }), 'retrocedería, giraría a la izquierda, bajaría');
 });
 
 test('estado corto para la etiqueta sobre la imagen', () => {

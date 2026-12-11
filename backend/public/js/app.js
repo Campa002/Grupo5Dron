@@ -28,8 +28,9 @@ const App = (() => {
     // Rutas que existen (cualquier otra, por ejemplo la vieja #/acerca o #/aula, va al inicio)
     const RUTAS_VALIDAS = ['inicio', ...RUTAS_DRON];
 
-    // Pantallas de prueba y diagnóstico: solo con el modo técnico (sin él, van al inicio)
-    const RUTAS_TECNICAS = ['prueba-tello', 'sensores', 'seguimiento', 'config-dron'];
+    // Pantallas de prueba y diagnóstico: solo con el modo técnico (sin él, van al inicio).
+    // "Probar seguimiento" (#/seguimiento, cámara del celular) está en el menú normal desde el 11/12 (decisión de Luciano).
+    const RUTAS_TECNICAS = ['prueba-tello', 'sensores', 'config-dron'];
 
     // Modo técnico: muestra lo que sirve para probar y diagnosticar (elementos .solo-tecnico y RUTAS_TECNICAS).
     // Arranca apagado. Se prende y se apaga tocando 5 veces seguidas el título de la app ([data-titulo-app]).
@@ -108,38 +109,140 @@ const App = (() => {
      * @param {string} tipo 'exito' | 'error' | 'advertencia' | 'info'
      * @param {number} duracion Milisegundos visible (por defecto 3500ms)
      */
+    // Avisos: uno solo a la vez y sin repetir el mismo mensaje (la regla está en avisos.js, con pruebas)
+    const _avisos = new Avisos.ColaAvisos();
+    let _toastEl = null;
+    let _toastTimer = null;
+
     function mostrarToast(mensaje, tipo = 'info', duracion = 3500) {
+        const r = _avisos.pedir({ texto: String(mensaje), tipo, duracion }, Date.now());
+        if (r.accion === 'extender') _programarFinToast(r.aviso.duracion);
+        else if (r.accion === 'mostrar') _dibujarToast(r.aviso);
+    }
+
+    // ----------------------------------------------------------------
+    // Copiar (informes y registros). En el APK del A06 el portapapeles no andaba: si no se puede copiar solo,
+    // se muestra el texto en un panel con "Seleccionar todo", "Copiar" y "Compartir" (si el celular lo permite).
+    // ----------------------------------------------------------------
+    let _panelCopia = null;
+
+    /**
+     * Copia `texto`; si no se puede (o con mostrar = true), abre el panel con el texto para copiarlo a mano.
+     * Siempre dice si se copió.
+     * @returns {Promise<boolean>} true si quedó en el portapapeles
+     */
+    async function copiarTexto(texto, { titulo = 'Texto', mostrar = false } = {}) {
+        let ok = false;
+        try { ok = await DronSeguimiento.copiarTexto(texto); } catch (_) { ok = false; }
+        if (ok && !mostrar) mostrarToast(`${titulo}: copiado. Pegalo en el chat.`, 'exito');
+        if (!ok || mostrar) mostrarPanelCopia(texto, titulo, ok);
+        return ok;
+    }
+
+    function cerrarPanelCopia() {
+        if (!_panelCopia) return;
+        _panelCopia.remove();
+        _panelCopia = null;
+        document.removeEventListener('keydown', _teclaPanelCopia);
+    }
+
+    function _teclaPanelCopia(e) {
+        if (e.key === 'Escape') cerrarPanelCopia();
+    }
+
+    function mostrarPanelCopia(texto, titulo, copiado) {
+        cerrarPanelCopia();
+        const panel = document.createElement('div');
+        panel.className = 'panel-copia';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-labelledby', 'panel-copia-titulo');
+        panel.innerHTML = `
+            <div class="panel-copia__caja card">
+                <div class="card-body d-flex flex-column gap-2">
+                    <p class="etiqueta mb-0">Copiar</p>
+                    <h2 class="h6 text-uppercase mb-0" id="panel-copia-titulo"></h2>
+                    <div class="alert py-2 mb-0" data-copia="estado" role="status"></div>
+                    <textarea class="form-control font-monospace panel-copia__texto" data-copia="texto" readonly aria-label="Texto para copiar"></textarea>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary" data-copia="seleccionar">Seleccionar todo</button>
+                        <button type="button" class="btn btn-outline-primary" data-copia="copiar">Copiar</button>
+                        <button type="button" class="btn btn-outline-primary" data-copia="compartir" hidden>Compartir</button>
+                        <button type="button" class="btn btn-outline-secondary ms-auto" data-copia="cerrar">Cerrar</button>
+                    </div>
+                </div>
+            </div>`;
+        const q = sel => panel.querySelector(`[data-copia="${sel}"]`);
+        panel.querySelector('#panel-copia-titulo').textContent = titulo;
+        const area = q('texto');
+        area.value = texto;
+        const estado = (ok, msj) => {
+            const el = q('estado');
+            el.className = `alert py-2 mb-0 ${ok ? 'alert-success' : 'alert-warning'}`;
+            el.textContent = msj;
+        };
+        estado(copiado, copiado ? 'Copiado: ya lo podés pegar en el chat.'
+            : 'No se pudo copiar solo. Tocá "Seleccionar todo" y después "Copiar" (o mantené apretado el texto y elegí Copiar).');
+        const seleccionar = () => { area.focus(); area.select(); area.setSelectionRange(0, area.value.length); };
+        q('seleccionar').addEventListener('click', seleccionar);
+        q('copiar').addEventListener('click', async () => {
+            seleccionar();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+            if (!ok) { try { ok = await DronSeguimiento.copiarTexto(texto); } catch (_) { ok = false; } }
+            estado(ok, ok ? 'Copiado: ya lo podés pegar en el chat.' : 'Tampoco se pudo así: el texto quedó seleccionado, mantenelo apretado y elegí Copiar.');
+        });
+        if (typeof navigator.share === 'function') {
+            const btn = q('compartir');
+            btn.hidden = false;
+            btn.addEventListener('click', async () => {
+                try { await navigator.share({ title: titulo, text: texto }); } catch (_) { /* se canceló */ }
+            });
+        }
+        q('cerrar').addEventListener('click', cerrarPanelCopia);
+        panel.addEventListener('click', e => { if (e.target === panel) cerrarPanelCopia(); });
+        document.addEventListener('keydown', _teclaPanelCopia);
+        document.body.appendChild(panel);
+        _panelCopia = panel;
+        q(copiado ? 'cerrar' : 'seleccionar').focus();
+    }
+
+    function _dibujarToast(aviso) {
         const contenedor = document.getElementById('toast-contenedor');
         if (!contenedor) return;
-
         const iconos = {
             exito: 'check',
             error: 'cruz',
             advertencia: 'alerta',
             info: 'info',
         };
-
+        _toastEl?.remove(); // el anterior se va enseguida: nunca hay dos
         // Texto plano (textContent): un mensaje que venga del servidor no puede inyectar HTML
         const toast = document.createElement('div');
-        toast.className = `toast show toast--${tipo}`;
+        toast.className = `toast show toast--${aviso.tipo}`;
+        toast.setAttribute('role', aviso.tipo === 'error' ? 'alert' : 'status');
         const icono = document.createElement('i');
-        icono.className = `bi ${ICONOS[iconos[tipo]] || ICONOS.info}`;
+        icono.className = `bi ${ICONOS[iconos[aviso.tipo]] || ICONOS.info}`;
         icono.setAttribute('aria-hidden', 'true');
         const texto = document.createElement('span');
         texto.className = 'toast__texto';
-        texto.textContent = mensaje;
+        texto.textContent = aviso.texto;
         toast.append(icono, texto);
-
         contenedor.appendChild(toast);
+        _toastEl = toast;
+        _programarFinToast(aviso.duracion);
+    }
 
-        // Auto eliminar tras la duración con animación
-        setTimeout(() => {
-            toast.classList.add('saliendo');
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 300);
+    /** Al vencer, se va con una animación y, si había uno esperando, aparece ese. */
+    function _programarFinToast(duracion) {
+        clearTimeout(_toastTimer);
+        _toastTimer = setTimeout(() => {
+            const toast = _toastEl;
+            _toastEl = null;
+            toast?.classList.add('saliendo');
+            setTimeout(() => toast?.remove(), 300);
+            const siguiente = _avisos.terminar(Date.now());
+            if (siguiente) _dibujarToast(siguiente);
         }, duracion);
     }
 
@@ -222,6 +325,13 @@ const App = (() => {
         }
     }
 
+    /** "Versión: rama · commit · fecha" (la escribe el CI en js/version.js) o "Versión local" (sin compilar). */
+    function textoVersion() {
+        const v = typeof VERSION_APP !== 'undefined' ? VERSION_APP : null;
+        if (!v?.rama) return 'Versión local';
+        return `Versión: ${[v.rama, v.commit, v.fecha].filter(Boolean).join(' · ')}`;
+    }
+
     /**
      * Router SPA: analiza el hash actual y monta la vista correspondiente.
      */
@@ -245,6 +355,7 @@ const App = (() => {
         }
 
         const miNavegacion = ++navegacionActual;
+        cerrarPanelCopia();
 
         // 2. Limpieza de página anterior si corresponde
         if (paginaActual === 'dron' && typeof Dron !== 'undefined' && Dron.destruir) {
@@ -268,6 +379,7 @@ const App = (() => {
         if (miNavegacion !== navegacionActual) return;
         contenedor.innerHTML = html;
         contenedor.querySelectorAll('[data-aviso-web]').forEach(el => { el.textContent = Plataforma.AVISO_WEB; });
+        contenedor.querySelectorAll('[data-version-app]').forEach(el => { el.textContent = textoVersion(); });
         paginaActual = destino;
 
         // 4. Actualizar enlaces activos en menú lateral
@@ -489,6 +601,7 @@ const App = (() => {
     /**
      * Inicializa la pantalla de Seguimiento con la cámara del celular (/pages/seguimiento.php), estilo RAC.
      * Misma tubería y mismas tarjetas que la cabina, pero con la cámara: nunca se manda nada al dron.
+     * Lo que haría la cabina con el dron en el aire lo calcula DronEnsayo (mismas funciones que la cabina).
      * @param {HTMLElement} contenedor
      * @returns {Function} limpieza que apaga la cámara y el seguimiento al salir de la página
      */
@@ -504,7 +617,86 @@ const App = (() => {
         let camara = null;
         let paginaCerrada = false;
         let panelTecnico = null;
-        const seg = new DronSeguimiento({ videoEl: video, canvasDebug: q('#seg-canvas'), miniatura: q('#seg-miniatura') });
+        // simularVuelo: las condiciones se calculan como con el dron en el aire (solo cuenta la velocidad del celular)
+        const seg = new DronSeguimiento({ videoEl: video, canvasDebug: q('#seg-canvas'), miniatura: q('#seg-miniatura'), simularVuelo: true });
+
+        // Cámara trasera o delantera (se recuerda en el teléfono)
+        const CLAVE_CAMARA = 'grupo5dron_camara_seguimiento';
+        let lado = 'environment';
+        try { if (localStorage.getItem(CLAVE_CAMARA) === 'user') lado = 'user'; } catch (_) { /* sin almacenamiento: la trasera */ }
+        contenedor.querySelectorAll('input[name="seg-camara"]').forEach(r => { r.checked = r.value === lado; });
+
+        // Qué haría el dron: estado de la simulación, estadísticas para el informe y las barras de cada eje
+        let mandandoEnsayo = false;
+        let estadisticas = null;
+        let ultimoInfo = null;
+        let tPintado = 0;
+        const ensayoTitulo = q('#seg-ensayo-titulo');
+        const ensayoDetalle = q('#seg-ensayo-detalle');
+        const rendimiento = q('#seg-rendimiento');
+        const analisis = q('#seg-analisis');
+        const EJES = [['giro', 'Giro', 'tri-izq', 'tri-der'], ['altura', 'Altura', 'tri-abajo', 'tri-arriba'], ['avance', 'Avance', 'tri-abajo', 'tri-arriba']];
+        const filasEje = {};
+        q('#seg-ensayo-barras').replaceChildren(...EJES.map(([clave, nombre]) => {
+            const fila = document.createElement('div');
+            fila.className = 'ensayo-eje';
+            const etiqueta = document.createElement('span');
+            etiqueta.textContent = nombre;
+            const pista = document.createElement('div');
+            pista.className = 'ensayo-eje__pista';
+            pista.setAttribute('aria-hidden', 'true');
+            const relleno = document.createElement('div');
+            relleno.className = 'ensayo-eje__relleno';
+            pista.append(relleno);
+            const valor = document.createElement('span');
+            valor.className = 'ensayo-eje__valor';
+            fila.append(etiqueta, pista, valor);
+            filasEje[clave] = { relleno, valor, texto: null };
+            return fila;
+        }));
+
+        /** Pinta lo que haría el dron (d: DronEnsayo.describirEnsayo; null = detenido). */
+        function pintarEnsayo(d) {
+            ensayoTitulo.textContent = d?.titulo || 'Tocá Seguir persona o Seguir objeto.';
+            ensayoTitulo.dataset.mueve = d?.mueve ? '1' : '';
+            ensayoDetalle.textContent = d?.detalle || '';
+            for (const [clave, , icoNeg, icoPos] of EJES) {
+                const b = d?.barras?.[clave] || { rel: 0, rc: 0, texto: 'quieto' };
+                const f = filasEje[clave];
+                f.relleno.style.left = `${b.rel < 0 ? 50 + b.rel * 50 : 50}%`;
+                f.relleno.style.width = `${Math.abs(b.rel) * 50}%`;
+                // El número del rc, solo en el modo técnico
+                const texto = b.rc === 0 ? 'quieto' : (modoTecnico() ? `${b.texto} ${Math.abs(b.rc)}` : b.texto);
+                if (f.texto !== texto) {
+                    f.texto = texto;
+                    textoConIcono(f.valor, b.rc === 0 ? '' : (b.rc < 0 ? icoNeg : icoPos), texto);
+                }
+            }
+        }
+        pintarEnsayo(null);
+
+        function reiniciarEnsayo() {
+            mandandoEnsayo = false;
+            estadisticas = new DronEnsayo.Estadisticas(performance.now());
+            ultimoInfo = null;
+        }
+
+        // Con el celular apoyado quieto, que la pantalla no se apague mientras sigue (si el navegador lo permite)
+        let bloqueoPantalla = null;
+        async function mantenerPantalla(si) {
+            try {
+                if (si && !bloqueoPantalla && navigator.wakeLock && document.visibilityState === 'visible') {
+                    bloqueoPantalla = await navigator.wakeLock.request('screen');
+                    bloqueoPantalla.addEventListener('release', () => { bloqueoPantalla = null; });
+                } else if (!si && bloqueoPantalla) {
+                    const b = bloqueoPantalla;
+                    bloqueoPantalla = null;
+                    await b.release();
+                }
+            } catch (_) { /* sin permiso o sin soporte: la pantalla se apaga como siempre */ }
+        }
+        const onVisibilidad = () => { if (document.visibilityState === 'visible' && seg.activo) mantenerPantalla(true); };
+        document.addEventListener('visibilitychange', onVisibilidad);
 
         /** La caja toma la proporción real de la cámara (vertical en el celular): sin franjas negras a los costados. */
         function ajustarProporcion() {
@@ -520,7 +712,7 @@ const App = (() => {
             estadoTexto.textContent = 'Pidiendo permiso para usar la cámara...';
             try {
                 camara = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+                    video: { facingMode: { ideal: lado }, width: { ideal: 960 }, height: { ideal: 720 } },
                     audio: false,
                 });
             } catch (e) {
@@ -546,7 +738,7 @@ const App = (() => {
         }
 
         async function preparar() {
-            if (seg.modeloCargado) return true;
+            if (seg.listo) return true;
             estadoTexto.textContent = 'Preparando el detector...';
             const res = await seg.inicializar();
             if (paginaCerrada) return false;
@@ -560,7 +752,7 @@ const App = (() => {
             const res = await seg.elegirObjetivo(meta, objetosDeLaPagina);
             if (paginaCerrada) return;
             if (!res.ok) { mostrarToast(res.error, 'advertencia', 7000); return; }
-            if (seg.activo) { seg.desactivar(); seg.activar(); pantalla.setActivo(true); return; }
+            if (seg.activo) { seg.desactivar(); seg.activar(); reiniciarEnsayo(); pantalla.setActivo(true); return; }
             pantalla.setCargando(true);
             const ok = (await abrirCamara()) && (await preparar());
             pantalla.setCargando(false);
@@ -568,11 +760,14 @@ const App = (() => {
             panelTecnico?.destruir();
             panelTecnico = new DronSeguimiento.Panel(q('#seg-panel'));
             seg.activar();
+            reiniciarEnsayo();
             pantalla.setActivo(true);
+            mantenerPantalla(true);
         }
 
         function detener() {
             seg.desactivar();
+            mantenerPantalla(false);
             panelTecnico?.destruir();
             panelTecnico = null;
             cerrarCamara();
@@ -591,6 +786,7 @@ const App = (() => {
             onIniciar: iniciar,
             onDetener: detener,
             onTocar: (x, y) => seg.elegirEnPunto(x, y),
+            onTamanoGuia: sentido => seg.cambiarTamanoGuia(sentido),
             onDiagnosticar: async () => {
                 // Para diagnosticar hace falta imagen: se abre la cámara si estaba apagada
                 if (!(await abrirCamara())) return { items: [{ ok: false, titulo: 'Llega imagen', detalle: 'No se pudo abrir la cámara.' }], conclusion: 'No llega imagen: revisá el permiso de la cámara.' };
@@ -601,8 +797,25 @@ const App = (() => {
         });
 
         seg.onComando = (cmd, info) => {
-            cartel.textContent = DronSeguimiento.textoCamara(cmd, info);
-            pantalla.actualizar(info, `Comando que calcularía: ${DronSeguimiento.textoRc({ lr: 0, ...cmd })} (no se manda)`);
+            // Lo mismo que haría la cabina con el dron en el aire (límites, velocidad del celular, nunca atrás)
+            const sim = DronEnsayo.simularCabina(cmd, info, mandandoEnsayo);
+            mandandoEnsayo = sim.mandando;
+            const d = DronEnsayo.describirEnsayo(sim, info, seg.ajustes);
+            const ahora = performance.now();
+            if (info.estado !== 'apagado') {
+                estadisticas?.agregar(info, sim, ahora);
+                ultimoInfo = info;
+            }
+            cartel.textContent = d.titulo;
+            if (info.estado === 'apagado' || ahora - tPintado >= 200) {
+                tPintado = ahora;
+                pintarEnsayo(info.estado === 'apagado' ? null : d);
+                const apagado = info.estado === 'apagado';
+                analisis.textContent = apagado ? 'Análisis por segundo: -'
+                    : `Análisis por segundo: ${info.calentando ? 'preparando…' : String(info.fps || 0).replace('.', ',')}`;
+                rendimiento.textContent = apagado ? 'Tiempos: -' : `Tiempos: ${DronSeguimiento.textoRendimiento(info)}`;
+            }
+            pantalla.actualizar(info, `Comando que mandaría en el aire: ${DronSeguimiento.textoRc(sim.ejes)} (no se manda)`);
             panelTecnico?.actualizar(info);
             const e = DronSeguimiento.estadoCorto(info);
             if (chipEstado.dataset.texto !== e.texto) {
@@ -630,11 +843,63 @@ const App = (() => {
             salida.textContent = DronSeguimiento.textoPruebaCpu(r, 'person');
             btn.disabled = false;
         });
+        /** Modelo y versión de Android del celular (para el informe). */
+        async function datosCelular() {
+            let modelo = '';
+            let android = '';
+            try {
+                const h = await navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']);
+                modelo = h?.model || '';
+                android = h?.platformVersion || '';
+            } catch (_) { /* sin el dato: se saca del user agent */ }
+            if (!modelo) modelo = DronEnsayo.modeloDesdeUA(navigator.userAgent);
+            if (!android) android = (/Android\s([\d.]+)/.exec(navigator.userAgent) || [])[1] || '';
+            return { modelo, android };
+        }
+
+        q('#btn-seg-informe').addEventListener('click', async () => {
+            if (!estadisticas || !ultimoInfo) { mostrarToast('Todavía no hay datos: iniciá el seguimiento un rato.', 'info'); return; }
+            const cel = await datosCelular();
+            const texto = DronEnsayo.textoInforme({
+                fecha: new Date().toLocaleString('es-AR'),
+                celular: cel.modelo,
+                android: cel.android,
+                camara: lado === 'user' ? 'delantera' : 'trasera',
+                imagen: ultimoInfo.imagen,
+                backend: ultimoInfo.backend,
+                gpu: ultimoInfo.gpu,
+                conCaras: ultimoInfo.conCaras,
+                sigue: ultimoInfo.nombre,
+                mano: ultimoInfo.mano,
+                resumen: estadisticas.resumen(),
+                ajustes: seg.ajustes,
+                liviano: ultimoInfo.liviano,
+                visual: ultimoInfo.visual,
+                fraccionGuia: ultimoInfo.fraccionGuia,
+                ajustesVisual: typeof DronNanoTrack !== 'undefined' ? DronNanoTrack.AJUSTES_VISUAL : null,
+            });
+            await copiarTexto(texto, { titulo: 'Informe', mostrar: true });
+        });
+
+        // Cambiar de cámara: si estaba siguiendo, vuelve a empezar con la otra
+        contenedor.querySelectorAll('input[name="seg-camara"]').forEach(r => r.addEventListener('change', async () => {
+            if (!r.checked || r.value === lado) return;
+            lado = r.value;
+            try { localStorage.setItem(CLAVE_CAMARA, lado); } catch (_) { /* sin almacenamiento: vale hasta salir */ }
+            if (!camara) return;
+            const seguia = seg.activo;
+            if (seguia) seg.desactivar();
+            cerrarCamara();
+            const ok = await abrirCamara();
+            if (paginaCerrada) return;
+            if (!seguia) return;
+            if (ok) { seg.activar(); reiniciarEnsayo(); } else detener();
+        }));
+
         q('#btn-seg-copiar')?.addEventListener('click', async () => {
             const filas = seg.registro.length;
             if (!filas) { mostrarToast('Todavía no hay registro: iniciá el seguimiento un rato.', 'info'); return; }
-            const ok = await DronSeguimiento.copiarTexto(seg.registroCSV());
-            mostrarToast(ok ? `Registro copiado (${filas} cuadros).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+            await copiarTexto(seg.registroCSV(), { titulo: `Registro (${filas} cuadros)` });
         });
         video.addEventListener('loadedmetadata', ajustarProporcion);
         video.addEventListener('resize', ajustarProporcion); // el celular giró
@@ -643,6 +908,8 @@ const App = (() => {
             paginaCerrada = true;
             seg.desactivar();
             seg.onComando = null;
+            document.removeEventListener('visibilitychange', onVisibilidad);
+            mantenerPantalla(false);
             panelTecnico?.destruir();
             pantalla.destruir();
             cerrarCamara(); // apaga la cámara al salir de la pantalla
@@ -842,7 +1109,6 @@ const App = (() => {
         const diagUserAgent = q('#diag-user-agent');
         const diagErroresBox = q('#diag-errores-salida');
         const diagModelo = q('#diag-modelo');
-        const textareaRespaldo = q('#diag-textarea-respaldo');
 
         const DN = DronAdaptadores.DronNativo;
         const tieneNativo = DN.disponible();
@@ -926,9 +1192,10 @@ const App = (() => {
 
             let respuesta;
             let error = null;
+            let causa = null;
             let puertoLocal = null;
             if (tieneNativo) {
-                ({ respuesta, error, puertoLocal } = await DN.enviarComando(ip, puerto, cmd, 5000));
+                ({ respuesta, error, causa, puertoLocal } = await DN.enviarComando(ip, puerto, cmd, 5000));
             } else {
                 await new Promise(r => setTimeout(r, 200));
                 respuesta = cmd === 'battery?' ? '85' : 'ok';
@@ -942,11 +1209,11 @@ const App = (() => {
                 registrarError(`"${cmd}" respondió "${respuesta}"${error ? ' (' + error + ')' : ''}`);
             }
             actualizarUIResumen();
-            return { respuesta: String(respuesta ?? ''), error, ms };
+            return { respuesta: String(respuesta ?? ''), error, causa, puertoLocal, ms };
         }
 
         // ---- Prueba en pasos numerados con un resultado claro (vista normal) ----
-        const PASOS = ['app', 'command', 'bateria', 'telemetria', 'video'];
+        const PASOS = ['app', 'red', 'command', 'bateria', 'telemetria', 'video'];
         const BATERIA_MINIMA = 20;
         const resultadoPasos = {};
         let probando = false;
@@ -1002,33 +1269,52 @@ const App = (() => {
                 if (btn) btn.disabled = false;
             };
 
-            // 01 — App y WiFi del Tello
+            // 01 — App y plugin del dron
             if (!tieneNativo) {
-                marcarPaso('app', 'error', 'Estás en el navegador: el navegador no puede hablar con el dron.');
-                faltas.push('abrir la app instalada en el celular');
+                const { mensaje } = DronAdaptadores.causaDeConexion({ sinPlugin: true, faltaPlugin: Plataforma.faltaPlugin });
+                marcarPaso('app', 'error', Plataforma.faltaPlugin ? mensaje : 'Estás en el navegador: el navegador no puede hablar con el dron.');
+                faltas.push(Plataforma.faltaPlugin ? 'instalar de nuevo el APK del dron' : 'abrir la app instalada en el celular');
                 terminar();
                 return;
             }
-            marcarPaso('app', 'acento', 'Vinculando el WiFi del Tello...');
+            try {
+                const inf = await DN.info();
+                marcarPaso('app', 'exito', `Plugin detectado (versión ${inf?.version || '?'}, Android ${inf?.sdkAndroid || '?'}).`);
+            } catch (e) {
+                marcarPaso('app', 'advertencia', `El plugin no contestó: ${e?.message || e}. Se prueba igual.`);
+            }
+            if (paginaCerrada) return;
+
+            // 02 — Red WiFi del Tello (nombre, dirección y si se vinculó)
+            marcarPaso('red', 'acento', 'Buscando la red del Tello...');
             const red = await DN.vincularRedWifi();
+            const diagRed = await DN.diagnostico();
             if (paginaCerrada) return;
             estadoDiag.wifi = red.vinculada ? `Vinculada (${red.motivo || 'OK'})` : `NO vinculada (${red.motivo || 'sin motivo'})`;
             estadoDiag.red = textoRed(red.red);
-            if (red.red === 'wifi') marcarPaso('app', 'exito', 'Usa el WiFi del Tello.');
-            else if (red.red === 'datos') marcarPaso('app', 'advertencia', 'Usa los datos móviles, no el WiFi del Tello. Se prueba igual.');
-            else marcarPaso('app', 'advertencia', `No encontré el WiFi del Tello (${red.motivo || 'sin motivo'}). Se prueba igual.`);
+            const nombre = diagRed?.nombreWifi && !/no disponible/.test(diagRed.nombreWifi) ? `${diagRed.nombreWifi} · ` : '';
+            if (red.vinculada && String(red.ipLocal || '').startsWith('192.168.10.')) {
+                marcarPaso('red', 'exito', `${nombre}Red del Tello encontrada y vinculada (IP del celular ${red.ipLocal}).`);
+            } else {
+                const { mensaje } = DronAdaptadores.causaDeConexion({ red, diag: diagRed });
+                marcarPaso('red', 'error', red.vinculada ? `${nombre}${mensaje}` : mensaje);
+                faltas.push('que el celular esté en el WiFi del Tello');
+            }
 
-            // 02 — Respuesta del dron
+            // 03 — Respuesta del dron a "command" (con el puerto local que se usó)
             marcarPaso('command', 'acento', 'Conectando con el dron...');
             const rc = await enviarPrueba('command');
             if (paginaCerrada) return;
             if (!rc || !DronAdaptadores.esOk(rc.respuesta)) {
-                marcarPaso('command', 'error', `No respondió (${rc?.respuesta || 'sin respuesta'}). Prendé el dron y conectá el celular a su WiFi TELLO-XXXXXX. Apagá los datos móviles y volvé a probar.`);
+                const diag = await DN.diagnostico();
+                if (paginaCerrada) return;
+                const { mensaje } = DronAdaptadores.causaDeConexion({ red, comando: rc, diag });
+                marcarPaso('command', 'error', `${mensaje} (respuesta: ${rc?.respuesta || 'sin respuesta'}${rc?.puertoLocal > 0 ? `, puerto local ${rc.puertoLocal}` : ''}).`);
                 faltas.push('que el dron responda');
                 terminar();
                 return;
             }
-            marcarPaso('command', 'exito', `Respondió bien (en ${(rc.ms / 1000).toFixed(1)} s).`);
+            marcarPaso('command', 'exito', `Respondió "ok" en ${(rc.ms / 1000).toFixed(1)} s (puerto local ${rc.puertoLocal > 0 ? rc.puertoLocal : '?'}).`);
 
             // 03 — Batería
             marcarPaso('bateria', 'acento', 'Preguntando la batería...');
@@ -1049,7 +1335,7 @@ const App = (() => {
             marcarPaso('telemetria', 'acento', 'Esperando los datos del dron...');
             const llegoTel = await esperarHasta(() => estadoDiag.telemetriaTotal > 0, 3000);
             if (paginaCerrada) return;
-            if (llegoTel) marcarPaso('telemetria', 'exito', 'Llegan los datos del dron (batería, altura).');
+            if (llegoTel) marcarPaso('telemetria', 'exito', `Llegan los datos del dron (${estadoDiag.telemetriaTotal} paquetes hasta ahora).`);
             else {
                 marcarPaso('telemetria', 'error', 'No llegan. Sin estos datos la cabina no deja despegar.');
                 faltas.push('que lleguen los datos del dron');
@@ -1062,7 +1348,7 @@ const App = (() => {
             if (paginaCerrada) return;
             const llegoVideo = DronAdaptadores.esOk(rv?.respuesta) && await esperarHasta(() => estadoDiag.totalBytesVideo > bytesAntes, 3000);
             if (paginaCerrada) return;
-            if (llegoVideo) marcarPaso('video', 'exito', 'Llega video.');
+            if (llegoVideo) marcarPaso('video', 'exito', `Llega video (${estadoDiag.totalBytesVideo.toLocaleString()} bytes hasta ahora).`);
             else {
                 marcarPaso('video', 'advertencia', 'No llega video. Se puede volar, pero sin imagen ni seguimiento.');
                 avisos.push('no llega video');
@@ -1169,7 +1455,7 @@ const App = (() => {
                 try {
                     const inf = await DN.info();
                     const puertoCmd = inf.puertoLocalComandos > 0 ? inf.puertoLocalComandos : 'sin abrir';
-                    estadoDiag.pluginInfo = `v${inf.version || '?'} (Android SDK ${inf.sdkAndroid || '?'}, red vinculada: ${inf.redVinculada ? 'sí' : 'no'}, red: ${inf.red || '?'}, puerto local de comandos: ${puertoCmd})`;
+                    estadoDiag.pluginInfo = `v${inf.version || '?'} (Android SDK ${inf.sdkAndroid || '?'}, red vinculada: ${inf.redVinculada ? 'sí' : 'no'}, red: ${inf.red || '?'}${inf.ipLocal ? ` ${inf.ipLocal}` : ''}, puerto local de comandos: ${puertoCmd}${inf.vpn ? ', VPN prendida' : ''})`;
                 } catch (e) {
                     estadoDiag.pluginInfo = `Error: ${e.message}`;
                     registrarError(e);
@@ -1221,6 +1507,7 @@ const App = (() => {
         });
 
         q('#btn-copiar-diagnostico')?.addEventListener('click', async () => {
+            const diagPluginTexto = tieneNativo ? DronAdaptadores.textoDiagnostico(await DN.diagnostico()) : ['Plugin: no hay (navegador).'];
             const informe = [
                 '========================================',
                 'INFORME DE DIAGNÓSTICO — GRUPO 5 DRON',
@@ -1244,23 +1531,15 @@ const App = (() => {
                 `• Modo técnico:          ${modoTecnico() ? 'activado' : 'apagado'}`,
                 ...estadoDiag.modeloDetalle.map(l => `    ${l}`),
                 '----------------------------------------',
+                'LO QUE VE EL PLUGIN (redes, socket y último error):',
+                ...diagPluginTexto,
+                '----------------------------------------',
                 'ÚLTIMOS ERRORES REGISTRADOS:',
                 estadoDiag.errores.length ? estadoDiag.errores.join('\n') : 'Ninguno.',
                 '========================================',
             ].join('\n');
 
-            let copiado = false;
-            if (navigator.clipboard?.writeText) {
-                try { await navigator.clipboard.writeText(informe); copiado = true; } catch (_) { /* se intenta el respaldo */ }
-            }
-            if (!copiado && textareaRespaldo) {
-                try {
-                    textareaRespaldo.value = informe;
-                    textareaRespaldo.select();
-                    copiado = document.execCommand('copy');
-                } catch (_) { /* sin portapapeles */ }
-            }
-            mostrarToast(copiado ? 'Informe copiado al portapapeles.' : 'No se pudo copiar automáticamente. Revisá los permisos.', copiado ? 'exito' : 'advertencia');
+            await copiarTexto(informe, { titulo: 'Informe de Prueba Tello' });
         });
 
         abrirEscuchas().then(ejecutarDiagnosticoCompleto);
@@ -1333,5 +1612,7 @@ const App = (() => {
         modoTecnico,
         cambiarModoTecnico,
         objetosGuardados,
+        copiarTexto,
+        cerrarPanelCopia,
     };
 })();
