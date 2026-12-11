@@ -1,0 +1,13 @@
+NanoTrack V2 (seguidor visual de un objeto) para "Seguir objeto" > "Mostrar un objeto"
+
+Origen: HonglinChu/SiamTrackers, carpeta NanoTrack (models/nanotrackv2/nanotrack_backbone_sim.onnx y
+nanotrack_head_sim.onnx). Licencia: Apache 2.0 (LICENSE.txt, copiada del repositorio original).
+Son los mismos modelos que usa cv::TrackerNano de OpenCV.
+
+Conversión: scripts/convertir_nanotrack.py (ONNX -> nanotrack.json con las operaciones y nanotrack-pesos.bin
+con todos los pesos en float16, 648 KB). Cambios: los pesos de las convoluciones van en el orden de TF.js
+(NHWC) y la primera capa recibe RGB en lugar de BGR. La corre js/dron-nanotrack.js con TensorFlow.js (WebGL).
+
+Verificado (11/12/2026): las salidas en el navegador coinciden con las del ONNX original (onnxruntime) con
+diferencias de float16 (0,3 % del valor máximo) y, sobre un video de prueba, las cajas coinciden con las del
+seguidor de Python del autor (scripts/referencia_nanotrack.py).

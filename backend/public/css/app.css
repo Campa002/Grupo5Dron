@@ -537,3 +537,21 @@ body.cab-completa .toast-contenedor .toast { max-height: none; }
     /* Parado, el video 4:3 queda en el medio: el aviso va debajo del estado, sobre la franja negra de arriba */
     body.cab-completa .toast-contenedor { top: 3rem; bottom: auto; }
 }
+
+/* Panel para copiar a mano (cuando el portapapeles no anda). Debajo de EMERGENCIA (2500): nunca la tapa */
+.panel-copia {
+    position: fixed;
+    inset: 0;
+    z-index: 2400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(2, 6, 23, 0.75);
+}
+.panel-copia__caja { width: 100%; max-width: 40rem; max-height: calc(100dvh - 2rem); overflow: auto; }
+.panel-copia__texto { min-height: 8rem; height: 40vh; max-height: 22rem; font-size: 0.8125rem; resize: vertical; }
+.panel-copia .btn { min-height: 44px; }
+
+/* "Mostrar un objeto": botones + y − del tamaño del cuadro guía */
+.rac-guia__btn { min-width: 44px; min-height: 44px; font-size: 1.25rem; line-height: 1; font-weight: 700; }

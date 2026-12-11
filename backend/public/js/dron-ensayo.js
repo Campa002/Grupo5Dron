@@ -73,6 +73,16 @@ const DronEnsayo = (() => {
         const quieto = (titulo, detalle = '') => ({ titulo: `Quieto: ${titulo}`, detalle, mueve: false, barras });
         const estado = info?.estado || 'apagado';
         if (estado === 'apagado') return { titulo: '', detalle: '', mueve: false, barras };
+        if (info.visual && estado !== 'siguiendo') {
+            // "Mostrar un objeto": el cuadro guía, aprendiendo o perdido (antes que "analizando": con el cuadro
+            // guía NanoTrack todavía no corre y la velocidad no se mide)
+            const g = info.guia;
+            const cuenta = g?.estado === 'contando' ? ` (aprende en ${g.restante})` : '';
+            if (estado === 'buscando') return quieto(`mostrá el objeto en el cuadro${cuenta}`, 'Dejalo quieto adentro del cuadro: cuenta 3, 2, 1 y lo aprende.');
+            if (estado === 'confirmando') return quieto('aprendiendo el objeto', 'Mantenelo un momento donde está.');
+            if (estado === 'perdiendo') return quieto('no lo vio bien recién', 'Frena sin soltarlo: si no lo vuelve a ver en unos 2 s, lo da por perdido.');
+            if (estado === 'perdido') return quieto(`objeto perdido${cuenta}`, 'Volvé a mostrarlo en el cuadro. Si lo vuelve a ver, lo retoma solo.');
+        }
         if (sim.accion !== 'mandar') {
             if (sim.lento) return quieto('analizando', `${mayuscula(sim.motivo)}. En el aire, el dron frenaría y esperaría.`);
             return quieto(sim.motivo || 'no se cumplen las condiciones');
@@ -126,6 +136,12 @@ const DronEnsayo = (() => {
             this.msConfirmar = [];         // cuánto tardó cada confirmación (desde que empezó a buscar)
             this.msRetomar = [];           // cuánto tardó cada vez en retomarlo (desde que lo perdió)
             this.vistosMano = new Map();   // "Objeto en la mano": clase → {veces, confMax, motivos: Map(motivo → veces)}
+            this.visual = false;           // "Mostrar un objeto" (NanoTrack)
+            this.reaprendidas = 0;         // veces que lo volvió a aprender en el cuadro guía (después de perderlo)
+            this.puntajes = { n: 0, suma: 0 };  // puntaje de NanoTrack con el objeto aprendido (uno por cuadro)
+            this.parecidos = { n: 0, suma: 0, min: null }; // huella del objeto mientras lo sigue (una por comparación)
+            this._nHuellas = 0;
+            this.fraccionGuia = null;      // tamaño del cuadro guía (fracción del lado más corto)
             this._tBusqueda = t;           // desde cuándo busca (al empezar o al perderlo)
             this._retomando = false;       // el paso anterior estaba retomando
             this._nAnalisis = null;
@@ -139,7 +155,9 @@ const DronEnsayo = (() => {
             const dt = Math.max(0, t - this.tUltimo);
             this.tUltimo = t;
             this.tiempoEn[this.estado] = (this.tiempoEn[this.estado] || 0) + dt;
-            if (sim?.lento) this.tiempoLento += dt;
+            // "Mostrar un objeto": con el cuadro guía o aprendiendo no corre NanoTrack; eso no es "análisis lento"
+            const cuentaLento = !info.visual || info.estado === 'siguiendo' || info.estado === 'perdiendo';
+            if (sim?.lento && cuentaLento) this.tiempoLento += dt;
             if (sim?.accion === 'mandar' && (sim.ejes.yaw || sim.ejes.ud || sim.ejes.fb)) this.tiempoMoviendo += dt;
             const nuevo = info.estado;
             if (nuevo !== this.estado) {
@@ -159,6 +177,25 @@ const DronEnsayo = (() => {
                 this.estado = nuevo;
             }
             this._retomando = !!info.retomando || nuevo === 'perdido';
+            // "Mostrar un objeto": puntaje promedio (un valor por cuadro analizado) y lo que volvió a aprender
+            if (info.visual) {
+                this.visual = true;
+                this.reaprendidas = Math.max(this.reaprendidas, info.reaprendidas || 0);
+                this.fraccionGuia = info.fraccionGuia ?? this.fraccionGuia;
+                if (info.nAnalisis !== this._nAnalisisVisual && Number.isFinite(info.puntaje) && nuevo !== 'buscando') {
+                    this._nAnalisisVisual = info.nAnalisis;
+                    this.puntajes.n++;
+                    this.puntajes.suma += info.puntaje;
+                }
+                if ((info.nHuellas || 0) !== this._nHuellas) {
+                    this._nHuellas = info.nHuellas || 0;
+                    if (nuevo === 'siguiendo' && Number.isFinite(info.parecido)) {
+                        this.parecidos.n++;
+                        this.parecidos.suma += info.parecido;
+                        this.parecidos.min = this.parecidos.min === null ? info.parecido : Math.min(this.parecidos.min, info.parecido);
+                    }
+                }
+            }
             // Objeto en la mano: lo que vio COCO, una vez por análisis
             if (info.manoVistos && info.nAnalisis !== this._nAnalisis) {
                 this._nAnalisis = info.nAnalisis;
@@ -204,6 +241,12 @@ const DronEnsayo = (() => {
                 vistosMano: [...this.vistosMano.entries()].sort((x, y) => y[1].veces - x[1].veces).slice(0, 6)
                     .map(([clase, e]) => ({ clase, veces: e.veces, confMax: Math.round(e.confMax * 100) / 100,
                         motivos: [...e.motivos.entries()].sort((x, y) => y[1] - x[1]).map(([motivo, veces]) => ({ motivo, veces })) })),
+                visual: this.visual,
+                reaprendidas: this.reaprendidas,
+                puntajePromedio: this.puntajes.n ? Math.round(this.puntajes.suma / this.puntajes.n * 100) / 100 : null,
+                parecidoPromedio: this.parecidos.n ? Math.round(this.parecidos.suma / this.parecidos.n * 100) / 100 : null,
+                parecidoMin: this.parecidos.min === null ? null : Math.round(this.parecidos.min * 100) / 100,
+                fraccionGuia: this.fraccionGuia,
                 pctSiguiendo: pct((this.tiempoEn.siguiendo || 0) + (this.tiempoEn.perdiendo || 0)),
                 pctBuscando: pct((this.tiempoEn.buscando || 0) + (this.tiempoEn.confirmando || 0)),
                 pctPerdido: pct(this.tiempoEn.perdido),
@@ -233,6 +276,7 @@ const DronEnsayo = (() => {
         const r = d.resumen || {};
         const a = d.ajustes || {};
         const t = r.tiempos || {};
+        if (r.visual || d.visual) return textoInformeVisual(d);
         const lineas = [
             'Prueba del seguimiento sin dron (cámara del celular)',
             `Fecha: ${d.fecha || '-'}`,
@@ -259,6 +303,36 @@ const DronEnsayo = (() => {
             'La cámara del celular no es la del Tello: las distancias son aproximadas. Con esta pantalla nunca se manda nada al dron.',
         ];
         return lineas.join('\n');
+    }
+
+    /** Informe de "Mostrar un objeto" (NanoTrack): sin COCO ni caras. */
+    function textoInformeVisual(d) {
+        const r = d.resumen || {};
+        const a = d.ajustes || {};
+        const t = r.tiempos || {};
+        const pc = v => (v === null || v === undefined ? '-' : `${Math.round(v * 100)} %`);
+        return [
+            'Prueba del seguimiento sin dron (cámara del celular)',
+            `Fecha: ${d.fecha || '-'}`,
+            `Celular: ${d.celular || 'sin dato'}${d.android ? ` · Android ${d.android}` : ''}`,
+            `Cámara: ${d.camara || '-'} · imagen ${d.imagen?.fuente || '?'} · analizada ${d.imagen?.analizada || '?'}`,
+            `Placa de video: ${d.backend === 'webgl' ? 'sí (WebGL)' : `no (${d.backend || '?'})`}${d.gpu ? ` · WebGL ${d.gpu.version} · float32 ${d.gpu.float32 ? 'sí' : 'no'}` : ''}`,
+            'Modo: Mostrar un objeto (seguidor NanoTrack, sin COCO ni caras)',
+            `Cuadro guía: ${pc(r.fraccionGuia ?? d.fraccionGuia)} del lado más corto de la imagen`,
+            '',
+            `Duración: ${num(r.duracionS)} s`,
+            `Cuadros por segundo del seguidor: promedio ${num(r.fpsPromedio)} · mínimo ${num(r.fpsMin)} · máximo ${num(r.fpsMax)} (${r.muestrasFps || 0} muestras, sin el calentamiento)`,
+            `Tiempos: NanoTrack ${ms(t.nanotrack)} · huella ${ms(t.huella)} · lienzo ${ms(t.lienzo)}`,
+            `Puntaje promedio de NanoTrack: ${pc(r.puntajePromedio)} (lo ve con ${pc(d.ajustesVisual?.umbralPuntaje)} o más)`,
+            `Parecido con la huella mientras lo sigue: promedio ${pc(r.parecidoPromedio)} · mínimo ${pc(r.parecidoMin)}`,
+            `Aprendió y confirmó: ${r.confirmaciones || 0} ${r.confirmaciones === 1 ? 'vez' : 'veces'}${r.segConfirmar?.length ? ` · tardó ${lista(r.segConfirmar)} s (con la cuenta 3, 2, 1)` : ''}`,
+            `Se perdió: ${r.perdidas || 0} ${r.perdidas === 1 ? 'vez' : 'veces'} · lo retomó solo: ${r.retomas || 0} ${r.retomas === 1 ? 'vez' : 'veces'}${r.segRetomar?.length ? ` (tardó ${lista(r.segRetomar)} s)` : ''} · lo volvió a aprender en el cuadro: ${r.reaprendidas || 0} ${r.reaprendidas === 1 ? 'vez' : 'veces'}`,
+            `Tiempo: siguiendo ${r.pctSiguiendo ?? 0} % · cuadro guía o aprendiendo ${r.pctBuscando ?? 0} % · perdido ${r.pctPerdido ?? 0} % · quieto por análisis lento ${r.pctLento ?? 0} % · se movería ${r.pctMoviendo ?? 0} %`,
+            '',
+            `Mover: con ${num(a.fpsMinReal)} o más cuadros por segundo (más despacio hasta ${num(a.fpsPlenoReal)}) · límites giro ${Math.round(LIM.yaw * 100)}, altura ${Math.round(LIM.ud * 100)}, avance ${Math.round(LIM.fb * 100)} · nunca atrás ni de costado`,
+            `Reglas: huella cada ${num((d.ajustesVisual?.huellaCadaMs ?? 0) / 1000)} s (sigue con ${pc(d.ajustesVisual?.huellaUmbral)} o más; para retomarlo solo, ${pc(d.ajustesVisual?.huellaRetomar)}) · perdido con ${num((d.ajustesVisual?.toleranciaPerdidaMs ?? 0) / 1000)} s sin verlo bien`,
+            'Distancia: el tamaño que tenía al aprenderlo es "a 1,5 m"; si se ve más chico, avanza. La cámara del celular no es la del Tello: las distancias son aproximadas. Con esta pantalla nunca se manda nada al dron.',
+        ].join('\n');
     }
 
     return { simularCabina, describirEnsayo, motivoSinAvance, Estadisticas, modeloDesdeUA, textoInforme };

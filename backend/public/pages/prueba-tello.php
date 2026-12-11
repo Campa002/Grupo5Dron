@@ -123,5 +123,4 @@
     </div>
 
     <!-- Área de texto oculta para copiar el informe si el portapapeles falla -->
-    <textarea id="diag-textarea-respaldo" aria-hidden="true" tabindex="-1" class="position-absolute opacity-0" style="left:-9999px;"></textarea>
 </div>

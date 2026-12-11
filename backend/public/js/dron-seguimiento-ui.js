@@ -5,10 +5,11 @@
  * Las tarjetas de la pantalla de seguimiento, iguales para las dos fuentes:
  *  - "Cámara del celular" (#/seguimiento): para probar sin dron; nunca se manda nada al dron.
  *  - "Video del dron" (cabina): en el piso solo marca el objetivo; en vuelo, la cabina mueve el dron.
- * Tiene: Seguir persona / Seguir objeto ("Objeto en la mano", los objetos propios y "Agregar objeto propio") / Detener,
+ * Tiene: Seguir persona / Seguir objeto ("Mostrar un objeto", los objetos propios y "Agregar objeto propio") / Detener,
  * tarjeta de Estado, Análisis de confianza e Historial de detección (últimos 50, con Limpiar; queda guardado en el teléfono).
  * El comando calculado y el Diagnóstico de la detección son del modo técnico.
- * El video con los recuadros lo dibuja DronSeguimiento; acá solo se escucha el toque para elegir.
+ * El video con los recuadros lo dibuja DronSeguimiento; acá solo se escucha el toque para elegir (con persona) y los
+ * botones + y − del cuadro guía de "Mostrar un objeto".
  *
  * Depende de: App (app.js) y DronSeguimiento (dron-seguimiento.js).
  */
@@ -20,7 +21,7 @@ const DronPantallaSeguimiento = (() => {
     const MAX_HISTORIAL = 50;
     const CLAVE_HISTORIAL = 'grupo5dron_historial';
     const CLAVE_OBJETO = 'grupo5dron_ultimo_objeto'; // lo último elegido en la lista: solo queda marcado, no arranca nada
-    const VALOR_MANO = 'mano:';                      // la opción "Objeto en la mano" de la lista
+    const VALOR_VISUAL = 'visual:';                  // la opción "Mostrar un objeto" de la lista (NanoTrack)
 
     function leerGuardado(clave) {
         try { return JSON.parse(globalThis.localStorage?.getItem(clave) || 'null'); } catch (_) { return null; }
@@ -74,9 +75,10 @@ const DronPantallaSeguimiento = (() => {
          * @param {HTMLElement} o.cajaVideo caja que contiene el video y el lienzo de los recuadros (para tocar)
          * @param {HTMLElement} [o.chipFps] insignia de FPS sobre el video
          * @param {'camara'|'dron'} o.fuente
-         * @param {Function} o.onIniciar (meta) => Promise|void; meta: {tipo:'persona'} | {tipo:'mano'} | {tipo:'mio', id}
+         * @param {Function} o.onIniciar (meta) => Promise|void; meta: {tipo:'persona'} | {tipo:'visual'} | {tipo:'mio', id}
          * @param {Function} o.onDetener () => void
          * @param {Function} o.onTocar (x, y) => {ok:boolean, nombre?:string}
+         * @param {Function} [o.onTamanoGuia] (sentido) => fracción nueva: + (1) o − (-1) del cuadro guía
          * @param {Function} o.onDiagnosticar () => Promise<{items:Array, conclusion:string}>
          * @param {Function} [o.fuenteTamano] () => [ancho, alto] de la imagen
          */
@@ -119,6 +121,11 @@ const DronPantallaSeguimiento = (() => {
                         <p class="etiqueta">Estado</p>
                         <h2 class="h5 fw-bold text-uppercase mb-1 rac-estado__titulo" data-rac="estado-titulo">Seguimiento detenido</h2>
                         <p class="small text-body-secondary mb-2" data-rac="estado-texto">Tocá Seguir persona o Seguir objeto.</p>
+                        <div class="d-flex align-items-center gap-2 mb-2 rac-guia" data-rac="guia" hidden>
+                            <span class="small text-body-secondary flex-grow-1" data-rac="guia-texto">Tamaño del cuadro</span>
+                            <button type="button" class="btn btn-outline-secondary rac-guia__btn" data-rac="guia-menos" aria-label="Achicar el cuadro">−</button>
+                            <button type="button" class="btn btn-outline-secondary rac-guia__btn" data-rac="guia-mas" aria-label="Agrandar el cuadro">+</button>
+                        </div>
                         <p class="small fw-semibold text-primary-emphasis mb-1" data-rac="modo" hidden></p>
                         <p class="small font-monospace mb-0 solo-tecnico" data-rac="comando">Comando: rc 0 0 0 0</p>
                     </div>
@@ -152,16 +159,22 @@ const DronPantallaSeguimiento = (() => {
             this._q('[data-rac="seguir-persona"]')?.addEventListener('click', () => this._pedir({ tipo: 'persona' }));
             this._q('[data-rac="seguir-objeto"]')?.addEventListener('click', () => this._mostrarPanelObjeto(this._q('[data-rac="panel-objeto"]').hidden));
             this._q('[data-rac="seguir-este"]').addEventListener('click', () => {
-                const v = this._q('[data-rac="objeto"]').value || VALOR_MANO;
+                const v = this._q('[data-rac="objeto"]').value || VALOR_VISUAL;
                 const [tipo, ...resto] = v.split(':');
                 const valor = resto.join(':');
                 if (tipo === 'mio' && !valor) return;
                 guardar(CLAVE_OBJETO, v);
                 this._mostrarPanelObjeto(false);
-                this._pedir(tipo === 'mio' ? { tipo: 'mio', id: valor } : { tipo: 'mano' });
+                this._pedir(tipo === 'mio' ? { tipo: 'mio', id: valor } : { tipo: 'visual' });
             });
             this._q('[data-rac="objeto"]').addEventListener('change', e => { guardar(CLAVE_OBJETO, e.target.value); this._ayudaObjeto(); });
             this._q('[data-rac="detener"]')?.addEventListener('click', () => this.o.onDetener());
+            for (const [r, sentido] of [['guia-menos', -1], ['guia-mas', 1]]) {
+                this._q(`[data-rac="${r}"]`).addEventListener('click', () => {
+                    const f = this.o.onTamanoGuia?.(sentido);
+                    if (Number.isFinite(f)) this._pintarGuia(f);
+                });
+            }
             this._q('[data-rac="limpiar"]').addEventListener('click', () => this.limpiarHistorial());
             this._q('[data-rac="diagnosticar"]').addEventListener('click', () => this._diagnosticar());
             this._q('[data-rac="copiar-diagnostico"]').addEventListener('click', () => this._copiarDiagnostico());
@@ -196,14 +209,14 @@ const DronPantallaSeguimiento = (() => {
         }
 
         /**
-         * Llena la lista de "Seguir objeto": primero "Objeto en la mano" (lo que la persona tiene en la mano,
-         * la opción por defecto) y abajo los objetos propios ("Mis objetos").
+         * Llena la lista de "Seguir objeto": primero "Mostrar un objeto" (se aprende en el cuadro guía, la opción
+         * por defecto) y abajo los objetos propios ("Mis objetos").
          * @param {Array<{id:string, nombre:string}>} objetos
          */
         setObjetos(objetos) {
             const sel = this._q('[data-rac="objeto"]');
             const anterior = sel.value;
-            const opciones = [new Option('Objeto en la mano', VALOR_MANO)];
+            const opciones = [new Option('Mostrar un objeto', VALOR_VISUAL)];
             if (objetos.length) {
                 const g = document.createElement('optgroup');
                 g.label = 'Mis objetos';
@@ -212,15 +225,15 @@ const DronPantallaSeguimiento = (() => {
             }
             sel.replaceChildren(...opciones);
             const elegido = [leerGuardado(CLAVE_OBJETO), anterior].find(v => v && [...sel.options].some(o => o.value === v));
-            sel.value = elegido || VALOR_MANO;
+            sel.value = elegido || VALOR_VISUAL;
             this._ayudaObjeto();
         }
 
         /** Una línea que explica la opción elegida. */
         _ayudaObjeto() {
-            const mano = (this._q('[data-rac="objeto"]').value || VALOR_MANO) === VALOR_MANO;
-            this._q('[data-rac="ayuda-objeto"]').textContent = mano
-                ? 'Sigue lo que la persona tiene en la mano (una botella, un celular, una taza), aunque lo mueva.'
+            const visual = (this._q('[data-rac="objeto"]').value || VALOR_VISUAL) === VALOR_VISUAL;
+            this._q('[data-rac="ayuda-objeto"]').textContent = visual
+                ? 'Mostrá el objeto adentro del cuadro del video: cuenta 3, 2, 1, lo aprende y lo sigue. Sirve cualquier objeto.'
                 : 'Sigue tu objeto esté donde esté, en la mano de alguien o no.';
         }
 
@@ -245,6 +258,9 @@ const DronPantallaSeguimiento = (() => {
             const detener = this._q('[data-rac="detener"]');
             if (detener) detener.disabled = !activo;
             for (const r of ['tarjeta-confianza', 'ayuda-tocar']) this._q(`[data-rac="${r}"]`).hidden = !activo;
+            // "Mostrar un objeto" no se elige tocando: se muestra en el cuadro guía
+            if (this._metaPedida?.tipo === 'visual') this._q('[data-rac="ayuda-tocar"]').hidden = true;
+            if (!activo) this._q('[data-rac="guia"]').hidden = true;
             this._verHistorial();
             if (this.o.chipFps) this.o.chipFps.hidden = !activo;
             this._marcarBotones();
@@ -276,6 +292,12 @@ const DronPantallaSeguimiento = (() => {
             modo.classList.toggle('rac-modo--real', !!mueve);
         }
 
+        _pintarGuia(fraccion) {
+            const t = `Tamaño del cuadro: ${Math.round((fraccion || 0) * 100)} %`;
+            const el = this._q('[data-rac="guia-texto"]');
+            if (el.textContent !== t) el.textContent = t;
+        }
+
         _pintarEstado(e) {
             const tarjeta = this._q('.rac-estado');
             tarjeta.dataset.color = e.color || '';
@@ -293,6 +315,10 @@ const DronPantallaSeguimiento = (() => {
             if (ahora - this._ultimo < 200) return;
             this._ultimo = ahora;
             this._pintarEstado(DronSeguimiento.estadoTarjeta(info));
+            // Botones + y − del cuadro guía, solo mientras se ve
+            const guia = this._q('[data-rac="guia"]');
+            guia.hidden = !(info.visual && info.guia);
+            if (!guia.hidden) this._pintarGuia(info.fraccionGuia);
             this._q('[data-rac="comando"]').textContent = textoComando;
             if (this.o.chipFps) this.o.chipFps.textContent = DronSeguimiento.textoRendimiento(info);
             const barras = this._q('[data-rac="barras"]');
@@ -409,8 +435,7 @@ const DronPantallaSeguimiento = (() => {
             if (!r) return;
             const texto = [`Diagnóstico de la detección (${this.o.fuente === 'dron' ? 'video del dron' : 'cámara del celular'}, ${new Date().toLocaleString('es-AR')})`,
                 ...r.items.map(i => `${i.ok === false ? 'FALLA' : 'ok'} · ${i.titulo}: ${i.detalle}`), `Conclusión: ${r.conclusion}`].join('\n');
-            const ok = await DronSeguimiento.copiarTexto(texto);
-            App.mostrarToast(ok ? 'Diagnóstico copiado.' : 'No se pudo copiar.', ok ? 'exito' : 'advertencia');
+            await App.copiarTexto(texto, { titulo: 'Diagnóstico' });
         }
 
         destruir() {

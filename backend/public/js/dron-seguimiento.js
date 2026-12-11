@@ -564,8 +564,13 @@ const DronSeguimiento = (() => {
             return { yaw, ud, fb };
         },
 
-        /** Alto ideal del recuadro: la cara, el cuerpo o, si es un objeto, según su alto real (alturaIdealObjeto). */
+        /**
+         * Alto ideal del recuadro: el aprendido ("Mostrar un objeto"), la cara, el cuerpo o, si es un objeto de
+         * COCO, según su alto real (alturaIdealObjeto).
+         */
         alturaIdeal(ob, a) {
+            // "Mostrar un objeto": el alto que tenía recién aprendido (en ese momento estaba a ~1,5 m)
+            if (Number.isFinite(ob.alturaIdeal) && ob.alturaIdeal > 0) return ob.alturaIdeal;
             if (ob.tipo === 'cara') return a.alturaObjetivoCara;
             if (ob.tipo === 'objeto' || (ob.clase && ob.clase !== 'person')) return alturaIdealObjeto(ob.clase, a);
             return a.alturaObjetivo;
@@ -1318,12 +1323,17 @@ const DronSeguimiento = (() => {
      * Carga UNA vez el detector (COCO-SSD) para toda la app: la cabina, la pantalla de seguimiento y "Mis objetos".
      * @returns {Promise<{modelo:Object, backend:string, gpu:Object|null}>}
      */
-    function cargarDetector() {
-        if (!_detector) {
-            _detector = (async () => {
-                if (typeof tf === 'undefined' || typeof cocoSsd === 'undefined') {
-                    throw new Error('Faltan TensorFlow.js o COCO-SSD (libs/).');
-                }
+    let _backend = null;
+
+    /**
+     * Prepara TensorFlow.js una sola vez: WebGL si se puede y, en placas sin float32 (Mali), sin empaquetado.
+     * Lo usan COCO-SSD y NanoTrack ("Mostrar un objeto"), antes de cargar cualquier modelo.
+     * @returns {Promise<{backend:string, gpu:Object|null}>}
+     */
+    function prepararBackend() {
+        if (!_backend) {
+            _backend = (async () => {
+                if (typeof tf === 'undefined') throw new Error('Falta TensorFlow.js (libs/).');
                 // Preferir WebGL; si no está, queda el que haya (CPU es inutilizable para controlar)
                 try { if (tf.getBackend() !== 'webgl') await tf.setBackend('webgl'); } catch (_) { /* sin WebGL */ }
                 await tf.ready();
@@ -1340,6 +1350,20 @@ const DronSeguimiento = (() => {
                         gpu = { version: tf.env().getNumber('WEBGL_VERSION'), float32, empaquetado: tf.env().getBool('WEBGL_PACK'), texturas16 };
                     } catch (_) { /* sin datos */ }
                 }
+                return { backend, gpu };
+            })();
+            _backend.catch(() => { _backend = null; });
+        }
+        return _backend;
+    }
+
+    function cargarDetector() {
+        if (!_detector) {
+            _detector = (async () => {
+                if (typeof tf === 'undefined' || typeof cocoSsd === 'undefined') {
+                    throw new Error('Faltan TensorFlow.js o COCO-SSD (libs/).');
+                }
+                const { backend, gpu } = await prepararBackend();
                 const modelo = await cocoSsd.load({ modelUrl: './libs/coco-ssd/model.json' });
                 // Calentamiento: la primera inferencia compila los shaders y es lenta (en el A06, segundos).
                 // Con el tamaño de imagen del seguimiento (Vision.calentar repite con el tamaño real de la cámara).
@@ -1503,6 +1527,49 @@ const DronSeguimiento = (() => {
     }
 
     // ================================================================
+    // "Mostrar un objeto" (NanoTrack, js/dron-nanotrack.js): helpers del orquestador
+    // ================================================================
+    const CLAVE_GUIA = 'grupo5dron_cuadro_guia';
+    const LADO_LIENZO_VISUAL = 480;   // NanoTrack trabaja sobre la imagen achicada a 480 px del lado más largo
+    const FPS_MAX_VISUAL = 20;        // no hace falta más (y deja tiempo para el video y los comandos)
+
+    function leerFraccionGuia() {
+        const def = typeof DronNanoTrack !== 'undefined' ? DronNanoTrack.GUIA.fraccion : 0.25;
+        try {
+            const v = Number(globalThis.localStorage?.getItem(CLAVE_GUIA));
+            if (typeof DronNanoTrack !== 'undefined' && Number.isFinite(v) && v >= DronNanoTrack.GUIA.fraccionMin && v <= DronNanoTrack.GUIA.fraccionMax) return v;
+        } catch (_) { /* sin almacenamiento */ }
+        return def;
+    }
+
+    function guardarFraccionGuia(v) {
+        try { globalThis.localStorage?.setItem(CLAVE_GUIA, String(v)); } catch (_) { /* vale hasta salir */ }
+    }
+
+    /** Lo de una activación de "Mostrar un objeto": seguidor, cuenta del cuadro guía, huellas y lienzos. */
+    function nuevoEstadoVisual(modelo) {
+        const lienzo = document.createElement('canvas');
+        const muestra = document.createElement('canvas');
+        muestra.width = 16; muestra.height = 16;
+        return {
+            nano: new DronNanoTrack.SeguidorNano(modelo),
+            cuenta: new DronNanoTrack.CuentaGuia(),
+            lienzo, muestra,
+            ancho: 0, alto: 0, fuenteW: 0, fuenteH: 0,
+            guia: null,           // cuadro guía en píxeles del lienzo, con el estado de la cuenta
+            huellas: [],          // huellas del objeto aprendido (al aprender y al confirmar)
+            tHuella: 0,           // última comparación de la huella
+            huellaMala: false,    // la última comparación no coincidió (cuenta como "perdiendo")
+            parecido: null,       // último parecido con la huella
+            nHuellas: 0,          // comparaciones hechas
+            puntaje: null,        // último puntaje de NanoTrack
+            busqueda: null,       // zona donde buscó (modo técnico)
+            ultimo: null,         // último resultado de NanoTrack (en píxeles del lienzo)
+            cuadros: 0,
+        };
+    }
+
+    // ================================================================
     // Orquestador (navegador): ritmos de inferencia y de control, dibujo y estado
     // ================================================================
     class Seguimiento {
@@ -1544,7 +1611,7 @@ const DronSeguimiento = (() => {
             this._timerControl = null;
             this._estadoAnterior = 'apagado';
             this._msInferencia = null;   // EMA del tiempo de inferencia
-            this._tiempos = { lienzo: null, coco: null, caras: null, huella: null }; // EMA de cada parte (ms)
+            this._tiempos = { lienzo: null, coco: null, caras: null, huella: null, nanotrack: null }; // EMA de cada parte (ms)
             this._calentando = true;
             this._tFinCalentamiento = 0;
             this._nAnalisis = 0;
@@ -1560,8 +1627,15 @@ const DronSeguimiento = (() => {
             /** Objeto de "Mis objetos" a seguir ({id, nombre, huellas}); null = una persona (o lo tocado) */
             this.objeto = null;
             this._conHuellas = false;    // "Objeto en la mano": MobileNet cargado (para la huella del objeto)
-            /** Lo elegido ({tipo:'mano'}) o tocando un recuadro ({tipo:'persona'} o {tipo:'clase', clase}); null = una persona */
+            /** Lo elegido ({tipo:'mano'} o {tipo:'visual'}) o tocando un recuadro ({tipo:'persona'} o {tipo:'clase', clase}); null = una persona */
             this._metaTocada = null;
+            /** "Mostrar un objeto" (NanoTrack): el modelo cargado y lo de la activación actual */
+            this._modeloVisual = null;
+            this._promesaVisual = null;
+            this._visual = null;
+            this._conHuellaVisual = false;
+            /** Lado del cuadro guía (fracción del lado más corto de la imagen), guardado en el teléfono */
+            this.fraccionGuia = leerFraccionGuia();
         }
 
         /** Qué se busca ahora. */
@@ -1602,6 +1676,12 @@ const DronSeguimiento = (() => {
                 return this.elegirObjeto(objeto);
             }
             this.objeto = null;
+            if (meta?.tipo === 'visual') {
+                const r = await this.prepararVisual();
+                if (!r.ok) return { ok: false, error: `No se pudo preparar el seguidor de objetos: ${r.error}` };
+                this._metaTocada = { tipo: 'visual' };
+                return { ok: true };
+            }
             if (meta?.tipo === 'mano') {
                 // La huella (para no confundirlo con otro parecido) usa MobileNet; sin él, lo sigue por la clase
                 if (typeof DronObjetos !== 'undefined') {
@@ -1621,6 +1701,7 @@ const DronSeguimiento = (() => {
          */
         elegirEnPunto(x, y) {
             if (!this.activo || !this.seguidor) return { ok: false };
+            if (this._meta().tipo === 'visual') return { ok: false }; // el objeto se muestra en el cuadro guía
             const visibles = this._ultimosCandidatos.filter(c => c.conf >= this.ajustes.umbralConfianza);
             const c = Selector.enPunto(visibles.map(normalizarCandidato), { x, y });
             if (!c) return { ok: false };
@@ -1644,6 +1725,22 @@ const DronSeguimiento = (() => {
          * @returns {Promise<{ok:boolean, backend?:string, aviso?:string|null, error?:string}>}
          */
         inicializar() {
+            if (this._meta().tipo === 'visual') return this.prepararVisual();
+            return this.inicializarDetector();
+        }
+
+        /** true si ya está cargado lo que hace falta para lo elegido (COCO y caras, o NanoTrack). */
+        get listo() {
+            return this._meta().tipo === 'visual' ? !!this._modeloVisual : this.modeloCargado;
+        }
+
+        /** true si NanoTrack ya está cargado ("Mostrar un objeto"). */
+        get visualListo() {
+            return !!this._modeloVisual;
+        }
+
+        /** Carga y calienta COCO-SSD y BlazeFace (persona, Mis objetos y el diagnóstico). */
+        inicializarDetector() {
             if (this.modeloCargado) return Promise.resolve({ ok: true, backend: this.vision.backend, aviso: this.avisoCarga });
             if (!this._promesaCarga) this._promesaCarga = this._cargar().finally(() => { this._promesaCarga = null; });
             return this._promesaCarga;
@@ -1663,13 +1760,58 @@ const DronSeguimiento = (() => {
             }
         }
 
+        /**
+         * "Mostrar un objeto": carga NanoTrack (y MobileNet para la huella) una sola vez y los calienta.
+         * La cabina lo llama también con el dron en el piso, después de COCO.
+         * @returns {Promise<{ok:boolean, backend?:string, aviso?:string|null, error?:string}>}
+         */
+        prepararVisual() {
+            if (this._modeloVisual) return Promise.resolve({ ok: true, backend: this.vision.backend, aviso: this._avisoVisual() });
+            if (!this._promesaVisual) {
+                this._promesaVisual = (async () => {
+                    try {
+                        if (typeof DronNanoTrack === 'undefined') throw new Error('Falta el seguidor de objetos (js/dron-nanotrack.js).');
+                        const { backend, gpu } = await prepararBackend();
+                        if (!this.vision.backend) { this.vision.backend = backend; this.vision.gpu = gpu; }
+                        await respiro();
+                        const modelo = await DronNanoTrack.cargar();
+                        // La huella (MobileNet) evita que se quede pegado al fondo y permite retomarlo; sin ella, sigue igual
+                        if (typeof DronObjetos !== 'undefined') {
+                            await respiro();
+                            try { await DronObjetos.cargarModelo(); this._conHuellaVisual = true; } catch (_) { this._conHuellaVisual = false; }
+                        }
+                        this._modeloVisual = modelo;
+                        return { ok: true, backend, aviso: this._avisoVisual() };
+                    } catch (e) {
+                        return { ok: false, error: e?.message || String(e) };
+                    }
+                })().finally(() => { this._promesaVisual = null; });
+            }
+            return this._promesaVisual;
+        }
+
+        _avisoVisual() {
+            return this.vision.backend && this.vision.backend !== 'webgl'
+                ? 'El seguimiento va a andar lento en este celular: en vuelo, el dron no va a poder seguir al objetivo.' : null;
+        }
+
+        /** + (sentido 1) o − (sentido -1) en el tamaño del cuadro guía; queda guardado en el teléfono. */
+        cambiarTamanoGuia(sentido) {
+            this.fraccionGuia = DronNanoTrack.cambiarFraccion(this.fraccionGuia, sentido);
+            guardarFraccionGuia(this.fraccionGuia);
+            this._visual?.cuenta.reiniciar();
+            return this.fraccionGuia;
+        }
+
         activar() {
-            if (!this.modeloCargado || this.activo) return;
+            if (!this.listo || this.activo) return;
+            const visual = this._meta().tipo === 'visual';
             // Los ajustes se releen al activar: lo que se cambie en Config. del dron vale desde la próxima activación
             this.ajustes = ajustesActuales(this._ajustesExtra);
             if (this._liviano) this.ajustes.anchoAnalisis = Math.min(this.ajustes.anchoAnalisis, this.ajustes.anchoAnalisisLiviano);
             this.vision.a = this.ajustes;
-            this.seguidor = new Seguidor(this.ajustes, new Selector(this.ajustes, this._meta()));
+            this.seguidor = new Seguidor(this.ajustes, visual
+                ? new DronNanoTrack.SelectorVisual() : new Selector(this.ajustes, this._meta()));
             this.registro = [];
             this._tActivacion = performance.now();
             this.activo = true;
@@ -1683,7 +1825,15 @@ const DronSeguimiento = (() => {
             this._sinCaras = 0;
             this._ultimaMano = null;
             this._crudos = [];
-            this._cicloInferencia(++this._ciclo);
+            if (visual) {
+                // Cada activación empieza de cero: sin plantilla, con el cuadro guía
+                this._tiempos = { lienzo: null, coco: null, caras: null, huella: null, nanotrack: null };
+                this._visual = nuevoEstadoVisual(this._modeloVisual);
+                this._cicloVisual(++this._ciclo);
+            } else {
+                this._tiempos.nanotrack = null;
+                this._cicloInferencia(++this._ciclo);
+            }
             this._timerControl = setInterval(() => this._tickControl(), Math.round(1000 / 15));
         }
 
@@ -1697,6 +1847,10 @@ const DronSeguimiento = (() => {
             if (typeof this.onComando === 'function') this.onComando({ yaw: 0, ud: 0, fb: 0 }, this.info('apagado'));
             this._ultimosCandidatos = [];
             this._crudos = [];
+            // La plantilla de NanoTrack se libera ya, o al terminar el cuadro en curso (lo hace _cicloVisual)
+            const v = this._visual;
+            this._visual = null;
+            if (v && !this._ocupado) v.nano.liberar();
             this._limpiarDebug();
         }
 
@@ -1733,6 +1887,7 @@ const DronSeguimiento = (() => {
                 mano: this._meta().tipo === 'mano',
                 noEncuentra: !!s?.noEncuentra,
                 condiciones: this.condiciones(),
+                ...this._infoVisual(s),
                 imagen: this._infoImagen(),
                 imagenNegra: this.vision.brillo !== null && this.vision.brillo < 6,
                 gpu: this.vision.gpu,
@@ -1756,8 +1911,33 @@ const DronSeguimiento = (() => {
             return visibles.slice(0, 4);
         }
 
+        /**
+         * "Mostrar un objeto": el cuadro guía (normalizado a la imagen), el puntaje de NanoTrack, la huella, las
+         * pérdidas y las veces que lo volvió a aprender. Con los otros modos, visual: false.
+         */
+        _infoVisual(s) {
+            if (this._meta().tipo !== 'visual') return { visual: false };
+            const v = this._visual;
+            const g = v?.guia;
+            return {
+                visual: true,
+                guia: g ? { x: g.x / g.ancho, y: g.y / g.alto, w: g.w / g.ancho, h: g.h / g.alto, estado: g.estado, restante: g.restante, esperandoMs: g.esperandoMs || 0 } : null,
+                fraccionGuia: this.fraccionGuia,
+                puntaje: v?.puntaje ?? null,
+                parecido: v?.parecido ?? null,
+                nHuellas: v?.nHuellas ?? 0,      // comparaciones de la huella hechas (para el informe)
+                conHuella: this._conHuellaVisual,
+                reaprendidas: s?.reaprendidas ?? 0,
+                perdidas: s?.perdidas ?? 0,
+                distanciaM: s?.distanciaM ? s.distanciaM() : null,
+                busqueda: v?.busqueda && v.ancho ? { x: v.busqueda[0] / v.ancho, y: v.busqueda[1] / v.alto, w: v.busqueda[2] / v.ancho, h: v.busqueda[3] / v.alto } : null,
+            };
+        }
+
         /** Tamaño de la cámara, del lienzo analizado y brillo (para el modo técnico). */
         _infoImagen() {
+            const iv = this._visual;
+            if (iv?.ancho) return { fuente: `${iv.fuenteW}×${iv.fuenteH}`, analizada: `${iv.ancho}×${iv.alto}`, bordes: false, brillo: this.vision.brillo };
             const v = this.vision;
             if (!v.marco) return null;
             return { fuente: `${v.fuenteW}×${v.fuenteH}`, analizada: `${v.marco.cw}×${v.marco.ch}`, bordes: v.marco.bordes, brillo: v.brillo };
@@ -1767,6 +1947,7 @@ const DronSeguimiento = (() => {
         _contarValidos(candidatos) {
             if (this.objeto) return this.seguidor?.selector.coincidencias ?? 0;
             const meta = this._meta();
+            if (meta.tipo === 'visual') return ['confirmando', 'siguiendo'].includes(this.seguidor?.estado) ? 1 : 0;
             if (meta.tipo === 'mano') {
                 const s = this.seguidor?.selector;
                 if (s?.claseMano) return candidatos.filter(c => c.clase === s.claseMano && c.conf >= this.ajustes.manoUmbral).length;
@@ -1909,6 +2090,230 @@ const DronSeguimiento = (() => {
         }
 
         /**
+         * "Mostrar un objeto": un cuadro y programa el siguiente. Sin COCO ni caras: NanoTrack en cada cuadro
+         * (si ya aprendió) y, buscando o con el objeto perdido, la cuenta del cuadro guía. La huella (MobileNet) se
+         * compara cada ~1 s siguiendo y más seguido si está perdido con buen puntaje (para retomarlo solo).
+         * Mismas reglas de ciclo que _cicloInferencia: nunca dos cuadros a la vez ni dos ciclos.
+         */
+        async _cicloVisual(ciclo) {
+            if (!this._vigente(ciclo)) return;
+            if (this._pausado || this._ocupado) {
+                this._timerInferencia = setTimeout(() => this._cicloVisual(ciclo), this._pausado ? 200 : 30);
+                return;
+            }
+            this._ocupado = true;
+            const v = this._visual;
+            const t0 = performance.now();
+            try {
+                const lienzo = this._lienzoVisual(v);
+                if (!lienzo) {
+                    this._limpiarDebug();
+                } else {
+                    const tLienzo = performance.now() - t0;
+                    const s = this.seguidor.selector;
+                    const va = s.a;
+                    let r = null;
+                    if (s.conPlantilla) {
+                        const t1 = performance.now();
+                        r = await v.nano.seguir(lienzo, { actualizar: false });
+                        if (!this._vigente(ciclo)) return;
+                        const msNano = performance.now() - t1;
+                        v.ultimo = r;
+                        v.puntaje = r.puntaje;
+                        v.busqueda = r.busqueda;
+                        const buenPuntaje = r.puntaje >= va.umbralPuntaje;
+                        // Huella: siguiendo cada ~1 s; perdido (o perdiendo por la huella) más seguido, si el puntaje es bueno
+                        let huellaOk = false;
+                        let msHuella = null;
+                        const cada = s.estado === 'perdido' || v.huellaMala ? va.huellaRetomarMs : va.huellaCadaMs;
+                        if (this._conHuellaVisual && v.huellas.length && buenPuntaje && s.estado !== 'confirmando'
+                            && performance.now() - v.tHuella >= cada) {
+                            const t2 = performance.now();
+                            const h = await DronObjetos.huella(lienzo, r.caja);
+                            if (!this._vigente(ciclo)) return;
+                            v.parecido = DronObjetos.mejorParecido(h, v.huellas);
+                            v.tHuella = performance.now();
+                            v.nHuellas++;
+                            v.huellaMala = v.parecido < va.huellaUmbral;
+                            // Para retomarlo perdido pide más parecido que para seguirlo (no tomar otro objeto parecido)
+                            huellaOk = v.parecido >= (s.estado === 'perdido' ? va.huellaRetomar : va.huellaUmbral);
+                            msHuella = performance.now() - t2;
+                        }
+                        // Sin MobileNet no hay huella: lo retoma solo con el puntaje
+                        if (!this._conHuellaVisual) huellaOk = buenPuntaje;
+                        const antes = s.estado;
+                        const bueno = buenPuntaje && !v.huellaMala && (antes !== 'perdido' || huellaOk);
+                        // El seguidor solo se mueve con un cuadro bueno: si no, sigue buscando donde lo vio por última vez
+                        if (bueno) v.nano.estado = { cx: r.cx, cy: r.cy, w: r.w, h: r.h };
+                        s.actualizar({ cx: r.cx / v.ancho, cy: r.cy / v.alto, w: r.w / v.ancho, h: r.h / v.alto,
+                            puntaje: r.puntaje, huellaMala: v.huellaMala, huellaOk }, performance.now());
+                        // Recién confirmado: una segunda huella con el recuadro ya acomodado al objeto
+                        if (antes === 'confirmando' && s.estado === 'siguiendo' && this._conHuellaVisual) {
+                            try { v.huellas.push(await DronObjetos.huella(lienzo, r.caja)); } catch (_) { /* queda la primera */ }
+                            if (!this._vigente(ciclo)) return;
+                        }
+                        this._medirTiempos({ nanotrack: msNano, huella: msHuella, lienzo: tLienzo });
+                        this._nAnalisis++;
+                    }
+                    // Cuadro guía: buscando (todavía no aprendió) o con el objeto perdido
+                    if (s.mostrarGuia) {
+                        await this._cuadroGuia(v, lienzo, s, ciclo);
+                        if (!this._vigente(ciclo)) return;
+                    } else if (v.guia) {
+                        v.guia = null;
+                        v.cuenta.reiniciar();
+                    }
+                    this._dibujarVisual(v, s);
+                    if (r) {
+                        this._registrar(performance.now(), { ms: performance.now() - t0 });
+                        this._medirVelocidad(performance.now());
+                    }
+                }
+            } catch (e) {
+                console.warn('[Seguimiento] Error en el seguidor de objetos:', e?.message || e);
+            } finally {
+                this._ocupado = false;
+                if (v && this._visual !== v) v.nano.liberar(); // se desactivó mientras corría este cuadro
+            }
+            if (!this._vigente(ciclo)) return;
+            const espera = Math.max(0, 1000 / FPS_MAX_VISUAL - (performance.now() - t0));
+            this._timerInferencia = setTimeout(() => this._cicloVisual(ciclo), espera);
+        }
+
+        /** Dibuja la fuente achicada (480 px del lado más largo) en el lienzo de NanoTrack. null si no hay imagen. */
+        _lienzoVisual(v) {
+            const f = this.fuente;
+            const fw = f.videoWidth || f.naturalWidth || f.width || 0;
+            const fh = f.videoHeight || f.naturalHeight || f.height || 0;
+            if (fw < 32 || fh < 32) return null;
+            const k = Math.min(1, LADO_LIENZO_VISUAL / Math.max(fw, fh));
+            const w = Math.round(fw * k);
+            const h = Math.round(fh * k);
+            if (v.lienzo.width !== w || v.lienzo.height !== h) { v.lienzo.width = w; v.lienzo.height = h; }
+            v.lienzo.getContext('2d').drawImage(f, 0, 0, w, h);
+            v.ancho = w; v.alto = h; v.fuenteW = fw; v.fuenteH = fh;
+            // Brillo cada 5 cuadros (para avisar si llega negro)
+            if (v.cuadros++ % 5 === 0) this.vision.brillo = brilloMedio(v.lienzo, { dx: 0, dy: 0, dw: w, dh: h }, v.muestra);
+            return v.lienzo;
+        }
+
+        /** La cuenta del cuadro guía; al llegar a 0 aprende la plantilla y la huella. */
+        async _cuadroGuia(v, lienzo, s, ciclo) {
+            const g = DronNanoTrack.cuadroGuia(v.ancho, v.alto, this.fraccionGuia);
+            const ctx = v.muestra.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(lienzo, g.x, g.y, g.w, g.h, 0, 0, 16, 16);
+            const c = v.cuenta.actualizar(DronNanoTrack.grisDe(ctx.getImageData(0, 0, 16, 16).data), performance.now());
+            v.guia = { ...g, ...c, ancho: v.ancho, alto: v.alto };
+            if (c.estado !== 'listo') return;
+            await v.nano.iniciar(lienzo, [g.x, g.y, g.w, g.h]);
+            if (!this._vigente(ciclo)) return;
+            v.huellas = [];
+            v.huellaMala = false;
+            v.parecido = null;
+            if (this._conHuellaVisual) {
+                try {
+                    const t2 = performance.now();
+                    v.huellas.push(await DronObjetos.huella(lienzo, [g.x, g.y, g.w, g.h]));
+                    this._medirTiempos({ huella: performance.now() - t2 });
+                } catch (_) { /* sin huella: lo sigue igual */ }
+                if (!this._vigente(ciclo)) return;
+            }
+            v.tHuella = performance.now();
+            s.aprendido({ cx: (g.x + g.w / 2) / v.ancho, cy: (g.y + g.h / 2) / v.alto, w: g.w / v.ancho, h: g.h / v.alto }, performance.now());
+            v.cuenta.reiniciar();
+            v.guia = null;
+        }
+
+        /**
+         * Dibujo de "Mostrar un objeto": el cuadro guía con la cuenta, el recuadro del objeto (verde siguiendo,
+         * naranja aprendiendo o frenado) y, en el modo técnico, la zona donde busca NanoTrack y el puntaje.
+         */
+        _dibujarVisual(v, s) {
+            const cv = this.canvasDebug;
+            if (!cv) return;
+            const fw = v.fuenteW;
+            const fh = v.fuenteH;
+            if (!fw || !fh) return;
+            if (cv.width !== fw || cv.height !== fh) { cv.width = fw; cv.height = fh; }
+            const ctx = cv.getContext('2d');
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, fw, fh);
+            const kx = fw / v.ancho;
+            const ky = fh / v.alto;
+            const letra = Math.max(16, Math.round(Math.min(fw, fh) / 18));
+            const tecnico = modoTecnicoVisible();
+            const texto = (t, x, y, color, tam = letra) => {
+                ctx.font = `700 ${tam}px system-ui, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const ancho = ctx.measureText(t).width + tam * 0.6;
+                const cx = Math.max(ancho / 2, Math.min(fw - ancho / 2, x));
+                ctx.fillStyle = 'rgba(11, 18, 32, 0.75)';
+                ctx.fillRect(cx - ancho / 2, y - tam * 0.7, ancho, tam * 1.4);
+                ctx.fillStyle = color;
+                ctx.fillText(t, cx, y);
+                ctx.textAlign = 'start';
+            };
+            if (tecnico && v.busqueda && s.conPlantilla) {
+                const [bx, by, bw, bh] = v.busqueda;
+                ctx.setLineDash([6, 4]);
+                ctx.strokeStyle = 'rgba(203, 213, 225, 0.8)';
+                ctx.lineWidth = Math.max(1, fw / 480);
+                ctx.strokeRect(bx * kx, by * ky, bw * kx, bh * ky);
+                ctx.setLineDash([]);
+            }
+            const ob = s.objetivo;
+            if (ob && s.estado !== 'buscando' && (s.estado !== 'perdido' || tecnico)) {
+                const color = s.estado === 'siguiendo' ? '#22c55e' : s.estado === 'perdido' ? 'rgba(203, 213, 225, 0.8)' : '#f59e0b';
+                const x = (ob.cx - ob.w / 2) * fw;
+                const y = (ob.cy - ob.h / 2) * fh;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = Math.max(3, fw / 160);
+                ctx.strokeRect(x, y, ob.w * fw, ob.h * fh);
+                const huella = v.parecido === null ? '' : ` · huella ${Math.round(v.parecido * 100)} %`;
+                const etiqueta = tecnico ? `Objeto ${Math.round((v.puntaje ?? 0) * 100)} %${huella}` : 'Objeto';
+                ctx.font = `700 ${Math.round(letra * 0.8)}px system-ui, sans-serif`;
+                const pad = Math.round(letra * 0.25);
+                const ancho = ctx.measureText(etiqueta).width + pad * 2;
+                const alto = Math.round(letra * 0.8) + pad;
+                const ex = Math.max(0, Math.min(fw - ancho, x + ob.w * fw - ancho));
+                const ey = y - alto >= 0 ? y - alto : y;
+                ctx.fillStyle = color;
+                ctx.fillRect(ex, ey, ancho, alto);
+                ctx.fillStyle = '#0b1220';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(etiqueta, ex + pad, ey + alto - Math.round(pad / 2));
+            }
+            const g = v.guia;
+            if (g) {
+                const x = g.x * kx;
+                const y = g.y * ky;
+                const w = g.w * kx;
+                const h = g.h * ky;
+                ctx.lineWidth = Math.max(3, fw / 200);
+                ctx.strokeStyle = 'rgba(11, 18, 32, 0.7)';
+                ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+                ctx.strokeStyle = g.estado === 'contando' ? '#38bdf8' : '#f8fafc';
+                ctx.setLineDash(g.estado === 'contando' ? [] : [10, 6]);
+                ctx.strokeRect(x, y, w, h);
+                ctx.setLineDash([]);
+                const arriba = Math.max(letra, y - letra);
+                texto(s.estado === 'perdido' ? 'Volvé a mostrarlo en el cuadro' : 'Poné el objeto adentro del cuadro', fw / 2, arriba, '#f8fafc');
+                if (g.estado === 'contando') texto(String(g.restante), x + w / 2, y + h / 2, '#38bdf8', Math.round(letra * 2.2));
+                else if (g.estado === 'liso') texto('No veo nada en el cuadro', fw / 2, Math.min(fh - letra, y + h + letra), '#fbbf24', Math.round(letra * 0.8));
+            }
+            // Cruz del centro (sin el cuadro guía, que ya marca el centro)
+            if (!g) {
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(fw / 2 - 12, fh / 2); ctx.lineTo(fw / 2 + 12, fh / 2);
+                ctx.moveTo(fw / 2, fh / 2 - 12); ctx.lineTo(fw / 2, fh / 2 + 12);
+                ctx.stroke();
+            }
+        }
+
+        /**
          * "Objeto en la mano": cada objeto que vio COCO con su confianza y qué se hizo con él ("en la mano" o el motivo
          * del descarte). Ya confirmado, los de la clase confirmada se siguen esté donde esté.
          * @returns {Array<{clase:string, conf:number, motivo:string}>}
@@ -2038,7 +2443,7 @@ const DronSeguimiento = (() => {
          * @returns {Promise<{items:Array, conclusion:string}>}
          */
         async diagnosticar(fotoPrueba) {
-            const ini = await this.inicializar();
+            const ini = await this.inicializarDetector();
             if (!ini.ok) return { items: [{ ok: false, titulo: 'Modelo', detalle: ini.error }], conclusion: `No se pudo cargar el detector: ${ini.error}` };
             const v = this.vision;
             const d = { backend: v.backend, float32: v.gpu ? v.gpu.float32 : null, pruebaPersonaCpu: null };
@@ -2252,6 +2657,7 @@ const DronSeguimiento = (() => {
      */
     function estadoTarjeta(info) {
         if (info.imagenNegra) return { titulo: 'Sin imagen', texto: 'No llega imagen de la cámara.', color: 'error' };
+        if (info.visual) return estadoTarjetaVisual(info);
         const n = info.nombre || 'Persona';
         switch (info.estado) {
             case 'buscando':
@@ -2275,12 +2681,47 @@ const DronSeguimiento = (() => {
         }
     }
 
+    /** "Mostrar un objeto": lo que dice la tarjeta de estado. */
+    function estadoTarjetaVisual(info) {
+        const g = info.guia;
+        switch (info.estado) {
+            case 'buscando':
+                if (g?.estado === 'contando') return { titulo: `Aprendiendo en ${g.restante}...`, texto: 'Dejá el objeto quieto adentro del cuadro. El dron queda quieto.', color: 'advertencia' };
+                if (g?.estado === 'liso') return { titulo: 'Poné el objeto adentro del cuadro', texto: 'No veo nada en el cuadro: acercá el objeto. El dron queda quieto.', color: 'advertencia' };
+                return { titulo: 'Poné el objeto adentro del cuadro', texto: (g?.esperandoMs || 0) > 5000
+                    ? 'Si ya está adentro, sacalo y volvé a ponerlo: cuenta 3, 2, 1 cuando entra algo nuevo. El dron queda quieto.'
+                    : 'Cuando quede quieto, cuenta 3, 2, 1 y lo aprende. El dron queda quieto.', color: 'advertencia' };
+            case 'confirmando':
+                return { titulo: 'Aprendiendo el objeto...', texto: 'Mantenelo un momento donde está.', color: 'advertencia' };
+            case 'siguiendo':
+                return { titulo: 'Siguiendo: Objeto', texto: 'Sigue el objeto que mostraste.', color: 'exito' };
+            case 'perdiendo':
+                return { titulo: 'Siguiendo: Objeto', texto: 'No lo vio bien recién: el dron frena y espera a volver a verlo.', color: 'advertencia' };
+            case 'perdido':
+                return { titulo: 'Objeto perdido: volvé a mostrarlo en el cuadro', texto: g?.estado === 'contando'
+                    ? `Aprendiendo en ${g.restante}... El dron queda quieto.`
+                    : 'El dron queda quieto. Si lo vuelve a ver, lo retoma solo.', color: 'error' };
+            default:
+                return { titulo: 'Seguimiento detenido', texto: 'Tocá Seguir persona o Seguir objeto.', color: '' };
+        }
+    }
+
     /**
      * Estado corto para la etiqueta sobre la imagen: texto y color del punto.
      * @returns {{texto:string, color:string}}
      */
     function estadoCorto(info) {
         if (info.imagenNegra) return { texto: 'Sin imagen de la cámara', color: 'error' };
+        if (info.visual) {
+            switch (info.estado) {
+                case 'buscando': return { texto: info.guia?.estado === 'contando' ? `Aprendiendo en ${info.guia.restante}` : 'Mostrá el objeto en el cuadro', color: 'advertencia' };
+                case 'confirmando': return { texto: 'Aprendiendo el objeto', color: 'advertencia' };
+                case 'siguiendo': return { texto: 'Siguiendo: Objeto', color: 'exito' };
+                case 'perdiendo': return { texto: 'Siguiendo: Objeto (frena)', color: 'advertencia' };
+                case 'perdido': return { texto: 'Objeto perdido', color: 'error' };
+                default: return { texto: 'Seguimiento apagado', color: '' };
+            }
+        }
         const n = info.objeto ? `«${info.objeto}»` : (info.nombre || 'Persona');
         switch (info.estado) {
             case 'buscando':
@@ -2302,7 +2743,8 @@ const DronSeguimiento = (() => {
     function textoRendimiento(info) {
         if (info.calentando) return 'Calentando el análisis…';
         const t = info.tiempos || {};
-        const partes = [`${String(info.fps || 0).replace('.', ',')} det/s`];
+        const partes = [`${String(info.fps || 0).replace('.', ',')} ${info.visual ? 'cuadros/s' : 'det/s'}`];
+        if (t.nanotrack !== null && t.nanotrack !== undefined) partes.push(`NanoTrack ${t.nanotrack}`);
         if (t.coco !== null && t.coco !== undefined) partes.push(`COCO ${t.coco}`);
         if (t.caras !== null && t.caras !== undefined) partes.push(`caras ${t.caras}`);
         if (t.huella !== null && t.huella !== undefined) partes.push(`huella ${t.huella}`);
@@ -2337,6 +2779,7 @@ const DronSeguimiento = (() => {
                 `Visión (backend): ${backend} · ${info.fps} FPS (análisis por segundo) · ${info.inferenciaMs ?? '--'} ms por análisis${demora}`,
                 `Tiempos (ms): ${textoRendimiento(info)}${info.liviano ? ' · imagen más chica (celular lento)' : ''}`,
                 `Caras (BlazeFace): ${info.conCaras ? 'sí' : 'no cargó'} · estado: ${info.estado}${info.retomando ? ' (retomando)' : ''} · que cuentan: ${info.candidatos} · confirmó ${info.confirmadas ?? 0}, retomó ${info.retomadas ?? 0}`,
+                info.visual ? `NanoTrack: puntaje ${info.puntaje === null ? '--' : Math.round(info.puntaje * 100) + ' %'} · huella ${info.parecido === null ? '--' : Math.round(info.parecido * 100) + ' %'}${info.conHuella ? '' : ' (sin MobileNet)'} · cuadro guía ${Math.round((info.fraccionGuia || 0) * 100)} % · perdido ${info.perdidas ?? 0} · reaprendió ${info.reaprendidas ?? 0}${info.distanciaM ? ` · a ~${String(Math.round(info.distanciaM * 10) / 10).replace('.', ',')} m` : ''}` : '',
                 info.manoVistos?.length ? `En la mano: ${info.manoVistos.slice(0, 4).map(v => `${nombreEspanol(v.clase)} ${Math.round(v.conf * 100)} % (${v.motivo})`).join(' · ')}` : '',
                 `Comando calculado (rc, de -100 a 100): ${comandoEnNumeros(info.comando)}`,
                 img ? `Imagen: cámara ${img.fuente} → modelo ${img.analizada}${img.bordes ? ' con bordes' : ''} · brillo ${img.brillo ?? '--'}${gpu}` : '',
@@ -2420,6 +2863,7 @@ const DronSeguimiento = (() => {
     Seguimiento.restaurarAjustes = restaurarAjustes;
     Seguimiento.decidirSeguimiento = decidirSeguimiento;
     Seguimiento.cargarDetector = cargarDetector;
+    Seguimiento.prepararBackend = prepararBackend;
     Seguimiento.detectarCoco = detectarCoco;
     Seguimiento.recuadrosCoco = recuadrosCoco;
     Seguimiento.estadoCorto = estadoCorto;

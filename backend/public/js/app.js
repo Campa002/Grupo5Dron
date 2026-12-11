@@ -120,6 +120,93 @@ const App = (() => {
         else if (r.accion === 'mostrar') _dibujarToast(r.aviso);
     }
 
+    // ----------------------------------------------------------------
+    // Copiar (informes y registros). En el APK del A06 el portapapeles no andaba: si no se puede copiar solo,
+    // se muestra el texto en un panel con "Seleccionar todo", "Copiar" y "Compartir" (si el celular lo permite).
+    // ----------------------------------------------------------------
+    let _panelCopia = null;
+
+    /**
+     * Copia `texto`; si no se puede (o con mostrar = true), abre el panel con el texto para copiarlo a mano.
+     * Siempre dice si se copió.
+     * @returns {Promise<boolean>} true si quedó en el portapapeles
+     */
+    async function copiarTexto(texto, { titulo = 'Texto', mostrar = false } = {}) {
+        let ok = false;
+        try { ok = await DronSeguimiento.copiarTexto(texto); } catch (_) { ok = false; }
+        if (ok && !mostrar) mostrarToast(`${titulo}: copiado. Pegalo en el chat.`, 'exito');
+        if (!ok || mostrar) mostrarPanelCopia(texto, titulo, ok);
+        return ok;
+    }
+
+    function cerrarPanelCopia() {
+        if (!_panelCopia) return;
+        _panelCopia.remove();
+        _panelCopia = null;
+        document.removeEventListener('keydown', _teclaPanelCopia);
+    }
+
+    function _teclaPanelCopia(e) {
+        if (e.key === 'Escape') cerrarPanelCopia();
+    }
+
+    function mostrarPanelCopia(texto, titulo, copiado) {
+        cerrarPanelCopia();
+        const panel = document.createElement('div');
+        panel.className = 'panel-copia';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-labelledby', 'panel-copia-titulo');
+        panel.innerHTML = `
+            <div class="panel-copia__caja card">
+                <div class="card-body d-flex flex-column gap-2">
+                    <p class="etiqueta mb-0">Copiar</p>
+                    <h2 class="h6 text-uppercase mb-0" id="panel-copia-titulo"></h2>
+                    <div class="alert py-2 mb-0" data-copia="estado" role="status"></div>
+                    <textarea class="form-control font-monospace panel-copia__texto" data-copia="texto" readonly aria-label="Texto para copiar"></textarea>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary" data-copia="seleccionar">Seleccionar todo</button>
+                        <button type="button" class="btn btn-outline-primary" data-copia="copiar">Copiar</button>
+                        <button type="button" class="btn btn-outline-primary" data-copia="compartir" hidden>Compartir</button>
+                        <button type="button" class="btn btn-outline-secondary ms-auto" data-copia="cerrar">Cerrar</button>
+                    </div>
+                </div>
+            </div>`;
+        const q = sel => panel.querySelector(`[data-copia="${sel}"]`);
+        panel.querySelector('#panel-copia-titulo').textContent = titulo;
+        const area = q('texto');
+        area.value = texto;
+        const estado = (ok, msj) => {
+            const el = q('estado');
+            el.className = `alert py-2 mb-0 ${ok ? 'alert-success' : 'alert-warning'}`;
+            el.textContent = msj;
+        };
+        estado(copiado, copiado ? 'Copiado: ya lo podés pegar en el chat.'
+            : 'No se pudo copiar solo. Tocá "Seleccionar todo" y después "Copiar" (o mantené apretado el texto y elegí Copiar).');
+        const seleccionar = () => { area.focus(); area.select(); area.setSelectionRange(0, area.value.length); };
+        q('seleccionar').addEventListener('click', seleccionar);
+        q('copiar').addEventListener('click', async () => {
+            seleccionar();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+            if (!ok) { try { ok = await DronSeguimiento.copiarTexto(texto); } catch (_) { ok = false; } }
+            estado(ok, ok ? 'Copiado: ya lo podés pegar en el chat.' : 'Tampoco se pudo así: el texto quedó seleccionado, mantenelo apretado y elegí Copiar.');
+        });
+        if (typeof navigator.share === 'function') {
+            const btn = q('compartir');
+            btn.hidden = false;
+            btn.addEventListener('click', async () => {
+                try { await navigator.share({ title: titulo, text: texto }); } catch (_) { /* se canceló */ }
+            });
+        }
+        q('cerrar').addEventListener('click', cerrarPanelCopia);
+        panel.addEventListener('click', e => { if (e.target === panel) cerrarPanelCopia(); });
+        document.addEventListener('keydown', _teclaPanelCopia);
+        document.body.appendChild(panel);
+        _panelCopia = panel;
+        q(copiado ? 'cerrar' : 'seleccionar').focus();
+    }
+
     function _dibujarToast(aviso) {
         const contenedor = document.getElementById('toast-contenedor');
         if (!contenedor) return;
@@ -268,6 +355,7 @@ const App = (() => {
         }
 
         const miNavegacion = ++navegacionActual;
+        cerrarPanelCopia();
 
         // 2. Limpieza de página anterior si corresponde
         if (paginaActual === 'dron' && typeof Dron !== 'undefined' && Dron.destruir) {
@@ -650,7 +738,7 @@ const App = (() => {
         }
 
         async function preparar() {
-            if (seg.modeloCargado) return true;
+            if (seg.listo) return true;
             estadoTexto.textContent = 'Preparando el detector...';
             const res = await seg.inicializar();
             if (paginaCerrada) return false;
@@ -698,6 +786,7 @@ const App = (() => {
             onIniciar: iniciar,
             onDetener: detener,
             onTocar: (x, y) => seg.elegirEnPunto(x, y),
+            onTamanoGuia: sentido => seg.cambiarTamanoGuia(sentido),
             onDiagnosticar: async () => {
                 // Para diagnosticar hace falta imagen: se abre la cámara si estaba apagada
                 if (!(await abrirCamara())) return { items: [{ ok: false, titulo: 'Llega imagen', detalle: 'No se pudo abrir la cámara.' }], conclusion: 'No llega imagen: revisá el permiso de la cámara.' };
@@ -785,9 +874,11 @@ const App = (() => {
                 resumen: estadisticas.resumen(),
                 ajustes: seg.ajustes,
                 liviano: ultimoInfo.liviano,
+                visual: ultimoInfo.visual,
+                fraccionGuia: ultimoInfo.fraccionGuia,
+                ajustesVisual: typeof DronNanoTrack !== 'undefined' ? DronNanoTrack.AJUSTES_VISUAL : null,
             });
-            const ok = await DronSeguimiento.copiarTexto(texto);
-            mostrarToast(ok ? 'Informe copiado: pegalo en el chat.' : 'No se pudo copiar el informe.', ok ? 'exito' : 'advertencia');
+            await copiarTexto(texto, { titulo: 'Informe', mostrar: true });
         });
 
         // Cambiar de cámara: si estaba siguiendo, vuelve a empezar con la otra
@@ -808,8 +899,7 @@ const App = (() => {
         q('#btn-seg-copiar')?.addEventListener('click', async () => {
             const filas = seg.registro.length;
             if (!filas) { mostrarToast('Todavía no hay registro: iniciá el seguimiento un rato.', 'info'); return; }
-            const ok = await DronSeguimiento.copiarTexto(seg.registroCSV());
-            mostrarToast(ok ? `Registro copiado (${filas} cuadros).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+            await copiarTexto(seg.registroCSV(), { titulo: `Registro (${filas} cuadros)` });
         });
         video.addEventListener('loadedmetadata', ajustarProporcion);
         video.addEventListener('resize', ajustarProporcion); // el celular giró
@@ -1019,7 +1109,6 @@ const App = (() => {
         const diagUserAgent = q('#diag-user-agent');
         const diagErroresBox = q('#diag-errores-salida');
         const diagModelo = q('#diag-modelo');
-        const textareaRespaldo = q('#diag-textarea-respaldo');
 
         const DN = DronAdaptadores.DronNativo;
         const tieneNativo = DN.disponible();
@@ -1450,18 +1539,7 @@ const App = (() => {
                 '========================================',
             ].join('\n');
 
-            let copiado = false;
-            if (navigator.clipboard?.writeText) {
-                try { await navigator.clipboard.writeText(informe); copiado = true; } catch (_) { /* se intenta el respaldo */ }
-            }
-            if (!copiado && textareaRespaldo) {
-                try {
-                    textareaRespaldo.value = informe;
-                    textareaRespaldo.select();
-                    copiado = document.execCommand('copy');
-                } catch (_) { /* sin portapapeles */ }
-            }
-            mostrarToast(copiado ? 'Informe copiado al portapapeles.' : 'No se pudo copiar automáticamente. Revisá los permisos.', copiado ? 'exito' : 'advertencia');
+            await copiarTexto(informe, { titulo: 'Informe de Prueba Tello' });
         });
 
         abrirEscuchas().then(ejecutarDiagnosticoCompleto);
@@ -1534,5 +1612,7 @@ const App = (() => {
         modoTecnico,
         cambiarModoTecnico,
         objetosGuardados,
+        copiarTexto,
+        cerrarPanelCopia,
     };
 })();

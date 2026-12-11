@@ -153,6 +153,7 @@ const Dron = (() => {
                 onIniciar: _seguirObjetivo,
                 onDetener: () => { _apagarSeguimiento(); App.mostrarToast('Seguimiento detenido.', 'info'); },
                 onTocar: (x, y) => _seguimiento?.elegirEnPunto(x, y) || { ok: false },
+                onTamanoGuia: sentido => _seguimiento?.cambiarTamanoGuia(sentido),
                 onDiagnosticar: () => _seguimiento.diagnosticar(_q('#cab-foto-prueba')),
             });
         }
@@ -209,9 +210,12 @@ const Dron = (() => {
      */
     function _precargarSeguimiento() {
         const s = _seguimiento;
-        if (!s || s.modeloCargado) return;
+        if (!s || (s.modeloCargado && s.visualListo)) return;
+        const enElPiso = () => s === _seguimiento && !_adaptador?.enVuelo && !_maniobraEnCurso();
         setTimeout(() => {
-            if (s === _seguimiento && !_adaptador?.enVuelo && !_maniobraEnCurso()) s.inicializar();
+            if (!enElPiso()) return;
+            // Primero COCO y caras (Seguir persona); después NanoTrack y la huella ("Mostrar un objeto")
+            s.inicializarDetector().then(r => { if (r?.ok && enElPiso()) s.prepararVisual(); });
         }, 1500);
     }
 
@@ -663,7 +667,7 @@ const Dron = (() => {
         if (_modoSeguimiento) return;
         if (_failsafeBloquea()) return;
         if (_maniobraEnCurso()) { App.mostrarToast('Esperá a que termine la maniobra en curso.', 'advertencia'); return; }
-        if (!_seguimiento.modeloCargado) {
+        if (!_seguimiento.listo) {
             App.mostrarToast('Preparando el seguimiento...', 'info');
             _pantallaSeg?.setCargando(true);
             const res = await _seguimiento.inicializar();
@@ -804,17 +808,14 @@ const Dron = (() => {
         const lineaVideo = v ? `Video: ${v.frameCount} cuadros, ${v.cuadrosClave} cuadros clave, ${v.perdidas} pérdidas, ${v.errores} errores` : 'Video: sin decodificador';
         const diag = DronAdaptadores.textoDiagnostico(await DronAdaptadores.DronNativo.diagnostico()).join('\n');
         const conexion = a.ultimaCausa ? `Última falla de conexión: ${a.ultimaCausa}\n` : '';
-        const ok = typeof DronSeguimiento !== 'undefined'
-            && await DronSeguimiento.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`);
-        App.mostrarToast(ok ? `Registro copiado (${a.registro.length} líneas).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+        await App.copiarTexto(`${diag}\n${conexion}${lineaVideo}\n${a.registroTexto()}`, { titulo: `Registro de comandos (${a.registro.length} líneas)` });
     }
 
     /** Copia el registro por cuadro del último seguimiento (CSV separado por ";"). */
     async function _copiarRegistroSeguimiento() {
         const filas = _seguimiento?.registro.length || 0;
         if (!filas) { App.mostrarToast('Todavía no hay registro: usá el seguimiento un rato.', 'info'); return; }
-        const ok = await DronSeguimiento.copiarTexto(_seguimiento.registroCSV());
-        App.mostrarToast(ok ? `Registro copiado (${filas} cuadros).` : 'No se pudo copiar el registro.', ok ? 'exito' : 'advertencia');
+        await App.copiarTexto(_seguimiento.registroCSV(), { titulo: `Registro del seguimiento (${filas} cuadros)` });
     }
 
     /** Cartel sobre el video: qué está haciendo el seguimiento. */
@@ -1278,7 +1279,7 @@ const Dron = (() => {
             <!-- Seguimiento estilo RAC (las tarjetas las arma dron-seguimiento-ui.js) -->
             <section class="border-top pt-4 mt-3 con-seguimiento">
                 <p class="etiqueta">Seguimiento</p>
-                <p class="small text-body-secondary">Seguir persona sigue la cara o el cuerpo; Seguir objeto, lo que la persona tiene en la mano o uno de tus objetos. En el aire lo sigue despacio.</p>
+                <p class="small text-body-secondary">Seguir persona sigue la cara o el cuerpo; Seguir objeto, un objeto que le mostrás en el cuadro del video o uno de tus objetos. En el aire lo sigue despacio.</p>
                 <div id="cab-seguimiento"></div>
                 <img id="cab-foto-prueba" src="img/prueba-persona.jpg" alt="" hidden>
             </section>
