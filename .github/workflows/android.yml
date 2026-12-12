@@ -383,11 +383,11 @@ jobs:
         if: steps.secretos.outputs.listo == 'si'
         uses: actions/checkout@v7
 
-      - name: 3. Configurar Node.js 20
+      - name: 3. Configurar Node.js 22 (wrangler 4 pide 22.12 o más)
         if: steps.secretos.outputs.listo == 'si'
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           package-manager-cache: false
 
       - name: 4. Bajar los APK de la versión publicada
