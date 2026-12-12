@@ -32,7 +32,7 @@ jobs:
 
       - name: Sintaxis JavaScript (node --check)
         run: |
-          for f in backend/public/js/*.js backend/public/sw.js scripts/*.js aula/pruebas/*.js; do
+          for f in backend/public/js/*.js backend/public/sw.js scripts/*.js aula/pruebas/*.js cloudflare/*.js cloudflare/src/*.js cloudflare/pruebas/*.js; do
             node --check "$f" || exit 1
           done
           echo "JS OK"
@@ -40,22 +40,15 @@ jobs:
       - name: Sintaxis PHP (php -l)
         run: |
           php -v
-          find backend hosting -name '*.php' -print0 | xargs -0 -n1 php -l
+          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Web del ESP32 (arma los archivos y prueba el simulador)
         run: |
           node scripts/armar-web-esp32.js
           node --test aula/pruebas/esp32-simulado.test.js
 
-      - name: Hosting (aviso de la IP y redirección, con PHP y el ESP32 simulado)
-        run: node --test aula/pruebas/hosting.test.js
-
-      - name: Paquete del servidor (con APK de mentira)
-        run: |
-          bash -n docker/desplegar.sh && bash -n docker/instalar-en-servidor.sh
-          mkdir -p apk && touch apk/grupo5-aula.apk apk/grupo5-dron.apk
-          python3 scripts/armar-paquete-servidor.py
-          cd dist/paquete-servidor && ls index.html .htaccess aula/ip.php descargas/index.html descargas/grupo5-aula.apk dron/index.php
+      - name: Worker de Cloudflare (aviso de la IP, redirección y descargas, con un KV falso y el ESP32 simulado)
+        run: node --test cloudflare/pruebas/*.test.js
 
       - name: Balance de llaves y referencias a archivos
         run: |
@@ -311,7 +304,7 @@ jobs:
           path: dist/esp32/littlefs.bin
           retention-days: 14
 
-  # Al mergear a main: los APK quedan en Releases. Al servidor los sube una persona con docker/desplegar.sh.
+  # Al mergear a main: los APK quedan en Releases. Después, desplegar-cloudflare los sube al Worker.
   publicar:
     name: Publicar en Releases
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -337,9 +330,174 @@ jobs:
           gh release create "v${{ github.run_number }}" salida/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Grupo 5, versión ${{ github.run_number }}" --notes "Apps del dron y del aula para Android, y archivos de la web del ESP32."
 
+  # Al mergear a main, después de publicar: la portada, la web del dron y los APK de esa versión van al Worker
+  # "grupo5" de Cloudflare (plan gratis, guía en docs/despliegue-hosting.md). Necesita los secretos
+  # CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID y HOSTING_TOKEN: si falta alguno, no falla y lo dice en el resumen.
+  # A mano (Run workflow en main) despliega la última versión publicada.
+  desplegar-cloudflare:
+    name: Desplegar en Cloudflare (portada, APK y aviso de la IP del aula)
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.publicar.result == 'success') || github.event_name == 'workflow_dispatch')
+    needs: [ publicar ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: 1. Revisar los secretos
+        id: secretos
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_CUENTA: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HOSTING_TOKEN: ${{ secrets.HOSTING_TOKEN }}
+        run: |
+          faltan=()
+          [ -n "$CF_TOKEN" ] || faltan+=("CLOUDFLARE_API_TOKEN")
+          [ -n "$CF_CUENTA" ] || faltan+=("CLOUDFLARE_ACCOUNT_ID")
+          if [ -z "$HOSTING_TOKEN" ]; then
+            faltan+=("HOSTING_TOKEN")
+          elif ! [[ "$HOSTING_TOKEN" =~ ^[A-Za-z0-9]{32,}$ ]]; then
+            # El ESP32 lo manda tal cual en el cuerpo del pedido: con otros signos (+, &, =...) llegaría cambiado
+            faltan+=("HOSTING_TOKEN (tiene que tener 32 letras o números o más, sin otros signos)")
+          fi
+          if [ ${#faltan[@]} -gt 0 ]; then
+            echo "listo=no" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Cloudflare: no se desplegó"
+              echo
+              echo "Faltan estos secretos (Settings, Secrets and variables, Actions):"
+              for s in "${faltan[@]}"; do echo "- $s"; done
+              echo
+              echo "Cuando estén, volvé a lanzar este workflow en main (Actions, Run workflow). Guía: docs/despliegue-hosting.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No se desplegó en Cloudflare: faltan secretos (ver el resumen del run)."
+          else
+            echo "listo=si" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 2. Checkout del código
+        if: steps.secretos.outputs.listo == 'si'
+        uses: actions/checkout@v7
+
+      - name: 3. Configurar Node.js 20
+        if: steps.secretos.outputs.listo == 'si'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          package-manager-cache: false
+
+      - name: 4. Bajar los APK de la versión publicada
+        id: version
+        if: steps.secretos.outputs.listo == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="v$GITHUB_RUN_NUMBER"
+          else
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .target_commitish)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p grupo5-dron.apk -p grupo5-aula.apk -D apk-release
+          ls -l apk-release
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "texto=$tag · ${commit:0:7} · $(TZ=America/Argentina/Buenos_Aires date +%d/%m/%Y)" >> "$GITHUB_OUTPUT"
+
+      - name: 5. Armar los archivos del Worker (portada, web del dron y APK)
+        if: steps.secretos.outputs.listo == 'si'
+        env:
+          VERSION_RAMA: ${{ github.ref_name }}
+          VERSION_COMMIT: ${{ github.sha }}
+        run: node cloudflare/armar.js --apk apk-release --version "${{ steps.version.outputs.texto }}"
+
+      - name: 6. Revisar el subdominio de workers.dev de la cuenta
+        id: subdominio
+        if: steps.secretos.outputs.listo == 'si'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          sub=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then
+            echo "::error::La cuenta de Cloudflare no tiene subdominio de workers.dev (o el token no sirve). Elegilo en Cloudflare: Workers y Pages (guía en docs/despliegue-hosting.md)."
+            exit 1
+          fi
+          echo "url=https://grupo5.$sub.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: 7. Desplegar el Worker y cargarle el token del ESP32
+        if: steps.secretos.outputs.listo == 'si'
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HOSTING_TOKEN: ${{ secrets.HOSTING_TOKEN }}
+        run: |
+          npx --yes wrangler@4.168.0 deploy
+          printf '%s' "$HOSTING_TOKEN" | npx --yes wrangler@4.168.0 secret put HOSTING_TOKEN
+
+      - name: 8. Probar lo publicado
+        if: steps.secretos.outputs.listo == 'si'
+        env:
+          URL: ${{ steps.subdominio.outputs.url }}
+          HOSTING_TOKEN: ${{ secrets.HOSTING_TOKEN }}
+        run: |
+          sleep 10
+          curl -fsS -o portada.html "$URL/"
+          grep -q "${{ steps.version.outputs.tag }}" portada.html
+          for apk in grupo5-dron.apk grupo5-aula.apk; do
+            esperado=$(stat -c %s "apk-release/$apk")
+            if [ "$esperado" -gt 26214400 ]; then echo "$apk pesa más de 25 MiB: se baja de GitHub Releases"; continue; fi
+            datos=$(curl -fsS -o "/tmp/$apk" -w '%{size_download} %{content_type}' "$URL/descargas/$apk")
+            [ "$datos" = "$esperado application/vnd.android.package-archive" ] || { echo "::error::$apk: $datos (se esperaba $esperado bytes)"; exit 1; }
+            cmp "apk-release/$apk" "/tmp/$apk"
+          done
+          # Sin el token lo rechaza (el secreto recién cargado puede tardar unos segundos)
+          for i in 1 2 3 4 5 6; do
+            codigo=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -d 'token=incorrecto&ip=192.168.0.250' "$URL/aula/ip.php")
+            [ "$codigo" = "403" ] && break
+            sleep 5
+          done
+          [ "$codigo" = "403" ] || { echo "::error::ip.php sin el token respondió $codigo (se esperaba 403)"; exit 1; }
+          # Con el token guarda y devuelve una IP de prueba, solo si el ESP32 no está avisando (para no pisar la suya)
+          prueba="no se probó: el ESP32 está avisando su IP"
+          if [ "$(curl -sS -o /dev/null -w '%{http_code}' "$URL/aula/ip.php")" = "404" ]; then
+            curl -fsS -X POST --data-urlencode "token=$HOSTING_TOKEN" -d 'ip=192.168.0.250' "$URL/aula/ip.php" | grep -q '"success":true'
+            prueba="la IP de prueba no volvió"
+            for i in $(seq 1 18); do
+              if curl -sS "$URL/aula/ip.php" | grep -q '"ip":"192.168.0.250"'; then
+                prueba="guarda y devuelve la IP de prueba 192.168.0.250 (queda hasta que el ESP32 avise la suya o 30 minutos)"
+                break
+              fi
+              sleep 5
+            done
+          fi
+          configurada=$(sed -n 's/^hosting=//p' aula/app-android/gradle.properties | tr -d '\r')
+          {
+            echo "### Cloudflare: desplegado"
+            echo
+            echo "- Portada: $URL/"
+            echo "- APK del dron: $URL/descargas/grupo5-dron.apk"
+            echo "- APK del aula: $URL/descargas/grupo5-aula.apk"
+            echo "- Versión: ${{ steps.version.outputs.texto }}"
+            echo "- Aviso de la IP del aula: rechaza sin el token; con el token, $prueba"
+            if [ "$configurada" != "$URL" ]; then
+              echo
+              echo "**Ojo:** la app del aula y el ESP32 usan $configurada (gradle.properties y secrets.h), pero el Worker quedó en $URL."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$configurada" != "$URL" ]; then
+            echo "::warning::El Worker quedó en $URL y gradle.properties dice $configurada."
+          fi
+          [ "$prueba" != "la IP de prueba no volvió" ] || { echo "::error::ip.php no devolvió la IP de prueba"; exit 1; }
+
   # APK de prueba de una rama sin integrar: el .apk suelto (sin .zip), para instalarlo directo en el celular.
   # Solo al lanzar el CI a mano en una rama que no es main. Queda como "pre-release": no pasa a ser la última
-  # versión, así que no cambia Releases/latest, la página de descargas ni lo que sube docker/desplegar.sh.
+  # versión, así que no cambia Releases/latest ni lo que sube desplegar-cloudflare.
   publicar-prueba:
     name: Publicar APK de prueba (rama sin integrar)
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'

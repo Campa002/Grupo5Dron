@@ -20,7 +20,7 @@ Referencias: **Auto** = pruebas automáticas (`node --test`, 117 pruebas, tambi�
 | N9 | Alimentado por el cargador | No se reinicia con relé + LEDs + WiFi | — | |
 | N10 | Portada y web del dron desde el ESP32 | Cargan en pocos segundos; el simulador vuela | Navegador + ESP32 simulado (6 tamaños) | |
 | N11 | Las dos redes a la vez | IR-UNIVERSAL anda siempre; el colegio se reconecta solo | Compila en el CI | |
-| N12 | WiFi del colegio: QR, app y .local | Llegan al aula sin escribir la dirección | PHP + ESP32 simulado (`hosting.test.js`) y emulador | |
+| N12 | WiFi del colegio: QR, app y .local | Llegan al aula sin escribir la dirección | Worker con KV falso + ESP32 simulado (`cloudflare/pruebas/worker.test.js`) y emulador | |
 | N13 | Aislamiento de clientes | Se sabe si aísla; si aísla, IR-UNIVERSAL | — | |
 | N14 | Descargas | Los APK se bajan e instalan encima | Navegador (6 tamaños, QR leídos); paquete en Apache con PHP | |
 | — | App en 8 tamaños y con letra grande | Nada fuera de la pantalla; se usa todo | Emulador en el CI | |

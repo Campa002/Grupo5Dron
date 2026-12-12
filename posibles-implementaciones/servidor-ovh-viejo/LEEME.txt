@@ -1,0 +1,23 @@
+Servidor viejo de OVH (guardado para consulta)
+==============================================
+
+El servidor de OVH (https://40.160.138.65, el VPS con Docker y Nginx Proxy Manager,
+contenedor grupo5-web) se dio de baja el 11/12/2026. No existe más.
+
+Lo reemplaza el Worker de Cloudflare de la carpeta cloudflare/ (plan gratis, *.workers.dev),
+que hace lo mismo: la portada con las descargas de los dos APK, el aviso de la IP del ESP32
+(aula/ip.php, mismo contrato) y la redirección de aula/ al ESP32. Se despliega solo desde el CI
+(job desplegar-cloudflare). Guía: docs/despliegue-hosting.md.
+
+Qué hay acá (nada de esto se usa ni se prueba en el CI):
+
+  hosting/                          lo que iba en el servidor: aula/ (ip.php, index.php, comun.php)
+                                    y descargas/ (página con los QR)
+  docker/                           Dockerfile, docker-compose.yml, desplegar.sh (subida por SFTP),
+                                    instalar-en-servidor.sh, env.example y proxy-https.conf (HTTPS a mano
+                                    en Nginx Proxy Manager)
+  scripts/armar-paquete-servidor.py armaba el ZIP para el servidor
+  aula-pruebas/hosting.test.js      la prueba de hosting/aula con PHP y el ESP32 simulado
+                                    (las rutas de adentro son las de antes de moverlo)
+
+Las rutas que nombran estos archivos son las que tenían en el repo antes de moverlos.

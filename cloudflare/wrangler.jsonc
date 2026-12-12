@@ -1,0 +1,27 @@
+// Worker "grupo5" en Cloudflare (plan gratis): portada, descargas de los APK y aviso de la IP del aula.
+// Lo despliega el job "desplegar-cloudflare" del CI (solo en main). Para probar en la PC:
+//   node cloudflare/armar.js        (arma cloudflare/publico/ sin APK: las descargas van a Releases)
+//   cd cloudflare && npx wrangler@4.168.0 dev
+// El token del aula es un secreto (HOSTING_TOKEN): nunca va en este archivo. Para wrangler dev, en
+// cloudflare/.dev.vars (ignorado por git): HOSTING_TOKEN=un-token-de-prueba-de-32-letras-o-mas
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "grupo5",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./publico",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+    // Estas rutas las atiende el código (aviso de la IP, redirección del aula y los APK); el resto, los archivos
+    "run_worker_first": ["/aula", "/aula/*", "/apk/*", "/descargas", "/descargas/*"]
+  },
+  // Sin "id": wrangler crea el espacio KV la primera vez que despliega y después usa el mismo
+  "kv_namespaces": [
+    { "binding": "AULA" }
+  ],
+  "observability": { "enabled": false }
+}

@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Worker de Cloudflare del Grupo 5: portada, descargas de los APK y aviso de la IP del aula"
+}

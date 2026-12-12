@@ -92,7 +92,7 @@ En esta PC `prueba-en-clase` ya se adelantó hasta `interfaz-bootstrap` (avance 
 
 | Punto | Estado | Detalle |
 |---|---|---|
-| Dos webs y dos APK en el servidor | A medias | Las dos webs y la API están en el servidor donde está RAC, con Docker y HTTPS: `https://grupo5.40-160-138-65.sslip.io/` (también por la IP, http://40.160.138.65:8086/, sin candado). Probado desde afuera en el navegador. Faltan los dos APK: salen del CI. |
+| Dos webs y dos APK en el servidor | A medias | Las dos webs y la API están en el servidor donde está RAC, con Docker y HTTPS: `https://grupo5.40-160-138-65.sslip.io/` (también por la IP, http://40.160.138.65:8086/, sin candado). Probado desde afuera en el navegador. Faltan los dos APK: salen del CI. (Ese servidor se dio de baja el 11/12/2026: hoy el hosting es `https://grupo5.grupo5-eest1.workers.dev`, en Cloudflare.) |
 | Firmware y carcasa | Hecho sin verificar | En el repo. |
 | README | A medias | No nombra Bootstrap, el modo técnico ni la portada. |
 | Manuales de usuario (dron y aula) | Hecho | Falta explicar la web del dron con el Simulador. |

@@ -9,7 +9,8 @@
 // Contraseña de la red propia IR-UNIVERSAL: de 8 a 63 letras. No repitas la que estuvo en el repo.
 #define AULA_CLAVE "clave-de-ejemplo"
 
-// Servidor: dirección con https:// y sin barra al final. Vacía: el ESP32 no avisa su IP.
-#define HOSTING_URL "https://40.160.138.65"
-// El ESP32_TOKEN del servidor: está en server/grupo5/.env.
+// Hosting (el Worker de Cloudflare): dirección con https:// y sin barra al final. Vacía: el ESP32 no avisa su IP.
+#define HOSTING_URL "https://grupo5.grupo5-eest1.workers.dev"
+// El mismo valor que el secreto HOSTING_TOKEN de GitHub: 32 letras o números o más, sin otros signos
+// (docs/despliegue-hosting.md, "El token del ESP32").
 #define HOSTING_TOKEN "token-de-ejemplo"

@@ -3,7 +3,7 @@ name: Probar la app del aula en un emulador
 # La app contra el ESP32 simulado (aula/pruebas), en varios tamaños de pantalla. Deja las capturas como artefacto.
 on:
   pull_request:
-    paths: [ "aula/app-android/**", "aula/pruebas/**", "hosting/aula/**", ".github/workflows/capturas-aula.yml" ]
+    paths: [ "aula/app-android/**", "aula/pruebas/**", "cloudflare/src/**", "cloudflare/pruebas/worker-local.js", ".github/workflows/capturas-aula.yml" ]
   workflow_dispatch:
 
 jobs:

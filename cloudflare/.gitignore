@@ -1,0 +1,5 @@
+# Generados al armar o probar el Worker
+publico/
+.wrangler/
+node_modules/
+.dev.vars
