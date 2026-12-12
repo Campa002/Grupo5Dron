@@ -29,8 +29,8 @@ Está en `.gitignore`: **no se sube al repo, que es público**. En Arduino IDE a
 |---|---|
 | `COLEGIO_WIFI` y `COLEGIO_CLAVE` | Nombre y contraseña del WiFi del colegio (WPA2, 2,4 GHz). Con el nombre vacío (`""`) el ESP32 solo usa IR-UNIVERSAL |
 | `AULA_CLAVE` | Contraseña de IR-UNIVERSAL, de 8 a 63 letras. **Que no sea la anterior: quedó pública en el historial del repo** |
-| `HOSTING_URL` | Dirección del servidor, con `https://` y sin barra al final (ya está en el ejemplo). Vacía: no avisa la IP |
-| `HOSTING_TOKEN` | El `ESP32_TOKEN` del servidor ([cómo verlo](../../docs/despliegue-hosting.md#el-token-del-esp32)) |
+| `HOSTING_URL` | Dirección del hosting (el Worker de Cloudflare), con `https://` y sin barra al final (ya está en el ejemplo). Vacía: no avisa la IP |
+| `HOSTING_TOKEN` | El mismo valor que el secreto `HOSTING_TOKEN` de GitHub ([cómo crearlo](../../docs/despliegue-hosting.md#el-token-del-esp32)) |
 
 Si una contraseña lleva comillas (`"`) o barra invertida (`\`), se les pone una barra invertida adelante: `\"` y `\\`. El programa compilado lleva estas claves adentro: **no compartas el `.bin`**. El CI compila con el archivo de ejemplo y publica solo los archivos de la web.
 

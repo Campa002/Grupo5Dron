@@ -150,12 +150,12 @@ Todo con el ESP32 alimentado por USB. **Sin 220 V conectado al relé.**
 ### N13. ¿El WiFi del colegio aísla a los celulares?
 Algunas redes no dejan que los dispositivos se vean entre sí. Desde el código no se puede saber.
 - **Hacer:** si N11 dio "conectado" y "listo" pero N12 no abre, con una notebook en **el mismo WiFi** corré `ping IP-DEL-ESP32` y `curl http://IP-DEL-ESP32/status`. Antes, fijate que la notebook tenga una IP parecida (`ipconfig`).
-- **Si contesta** `IR UNIVERSAL OK`: no aísla. Revisá los datos móviles del celular o la IP que da `https://40.160.138.65/aula/ip.php`.
+- **Si contesta** `IR UNIVERSAL OK`: no aísla. Revisá los datos móviles del celular o la IP que da `https://grupo5.grupo5-eest1.workers.dev/aula/ip.php`.
 - **Si no contesta ninguno:** la red aísla a los clientes (o separa los WiFi en redes distintas). Anda el resto, pero en ese WiFi no se llega al ESP32: **se usa IR-UNIVERSAL**. La única solución es que quien administra el WiFi lo permita para el ESP32.
 - **Resultado:** ☐ No aísla ☐ Aísla — Qué pasó: ____________________
 
 ### N14. Descargas
-- **Hacer:** después de correr `docker/desplegar.sh`, en un celular con datos móviles abrí `https://40.160.138.65/descargas/` y bajá los dos APK (uno con el botón y otro con el QR).
+- **Hacer:** después de que el CI despliegue en Cloudflare (job `desplegar-cloudflare`), en un celular con datos móviles abrí `https://grupo5.grupo5-eest1.workers.dev/` y bajá los dos APK (uno con el botón y otro con el QR).
 - **Debería:** se instalan encima de los anteriores, sin desinstalar (si está cargada la firma fija).
 - **Resultado:** ☐ Anduvo ☐ No anduvo — Qué pasó: ____________________
 

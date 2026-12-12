@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Grupo 5</title>
+<link rel="icon" href="dron/favicon.ico">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+<p class="etiqueta">EEST N&deg; 1 Vicente L&oacute;pez &middot; Grupo 5</p>
+<h1>Grupo 5: control del aula y del dron</h1>
+<p class="suave version">Versi&oacute;n: {{VERSION}}</p>
+
+<h2 class="titulo-seccion">Descargar las apps para Android</h2>
+<p class="suave">Abr&iacute; el archivo que se descarga. Si Android pregunta, permit&iacute; instalar apps de esa fuente (&ldquo;or&iacute;genes desconocidos&rdquo;).</p>
+<div class="grilla">
+  <section class="tarjeta">
+    <h2>Dron</h2>
+    <p class="suave">Maneja el Tello, muestra su c&aacute;mara y sigue personas y objetos. Se conecta al WiFi del dron (TELLO-...).</p>
+    <a class="boton principal" href="descargas/grupo5-dron.apk" download>Descargar app del dron</a>
+    <div class="qr" data-qr="descargas/grupo5-dron.apk" role="img" aria-label="C&oacute;digo QR para descargar la app del dron"></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Aula</h2>
+    <p class="suave">Luces, proyector, aire y otros equipos. Con el WiFi del colegio o la red IR-UNIVERSAL.</p>
+    <a class="boton principal" href="descargas/grupo5-aula.apk" download>Descargar app del aula</a>
+    <div class="qr" data-qr="descargas/grupo5-aula.apk" role="img" aria-label="C&oacute;digo QR para descargar la app del aula"></div>
+  </section>
+</div>
+
+<h2 class="titulo-seccion">Desde el navegador</h2>
+<div class="grilla">
+  <section class="tarjeta">
+    <h2>Aula</h2>
+    <p class="suave">Lleva al equipo del aula. Hace falta estar en el WiFi del colegio.</p>
+    <a class="boton" href="aula/">Entrar al aula</a>
+  </section>
+  <section class="tarjeta">
+    <h2>Dron</h2>
+    <p class="suave">Pr&aacute;ctica con un dron simulado. El dron real se maneja desde la app, conectada a su WiFi.</p>
+    <a class="boton" href="dron/">Entrar al simulador</a>
+  </section>
+</div>
+</main>
+<script src="qrcode.js"></script>
+<script>
+// Los QR se arman con la dirección de esta misma página: sirven en cualquier hosting
+for (const caja of document.querySelectorAll('[data-qr]')) {
+  const qr = qrcode(0, 'M');
+  qr.addData(new URL(caja.dataset.qr, location.href).href);
+  qr.make();
+  caja.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+}
+</script>
+</body>
+</html>

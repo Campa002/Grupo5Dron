@@ -55,14 +55,20 @@
 
 `aula/portada/index.html` es la portada. Endpoints: [api.md](api.md). Cómo subirlo: [despliegue-hosting.md](despliegue-hosting.md).
 
-### Servidor (`hosting/` y `docker/`)
+### Hosting (`cloudflare/`, Worker de Cloudflare `grupo5`)
+
+Dirección: `https://grupo5.grupo5-eest1.workers.dev`. Se despliega solo al integrar a `main` (job `desplegar-cloudflare`, [despliegue-hosting.md](despliegue-hosting.md#parte-2-el-hosting-cloudflare-workers)).
 
 | Archivo | Qué hace |
 | :--- | :--- |
-| `aula/ip.php`, `comun.php` | El ESP32 avisa su IP (con token) y la app la consulta |
-| `aula/index.php` | Redirige a la web del aula en la IP actual, o avisa que no está conectado |
-| `docker/desplegar.sh`, `scripts/armar-paquete-servidor.py` | Arman el paquete, lo suben por SFTP y actualizan `grupo5-web` ([despliegue-hosting.md](despliegue-hosting.md)) |
-| `descargas/` | Página de los APK y los QR (`qrcode.js` es qrcode-generator 1.4.4, licencia MIT) |
+| `src/logica.js` | `/aula/ip.php` (el ESP32 avisa su IP con token y la app la consulta; la guarda en Workers KV), `/aula/` (redirige a la IP actual o avisa que no está conectado) y las descargas de los APK |
+| `src/worker.js` | Entrada del Worker (solo exporta `fetch`: Cloudflare toma cada export como un punto de entrada) |
+| `wrangler.jsonc` | Nombre, archivos estáticos (`publico/`) y el KV `AULA` (lo crea solo el primer despliegue) |
+| `sitio/` | Portada: versión, descargas con QR (`qrcode.js` es qrcode-generator 1.4.4, licencia MIT), aula y simulador |
+| `armar.js` | Arma `publico/` (ignorada): portada, web del dron y los APK de 25 MiB o menos |
+| `pruebas/` | Pruebas con un KV falso (`worker.test.js`) y el Worker en la PC para el emulador (`worker-local.js`) |
+
+El servidor viejo de OVH (PHP y Docker) está en `posibles-implementaciones/servidor-ovh-viejo/`.
 
 ### Lo que quedó de PHP
 
@@ -137,7 +143,7 @@ python scripts/check_js.py && python scripts/check_refs.py
 ```
 
 ```bash
-node scripts/armar-web-esp32.js && node --test aula/pruebas/esp32-simulado.test.js aula/pruebas/hosting.test.js
+node scripts/armar-web-esp32.js && node --test aula/pruebas/esp32-simulado.test.js cloudflare/pruebas/*.test.js
 ```
 
 Para la cabina sin dron: perfil "Simulador", o en Playwright un `window.Capacitor.Plugins.DronNative` falso que respete el contrato (`enviarComando`, `enviarSinRespuesta`, `iniciarEscucha`, `addListener`…). Para el aula: `node aula/pruebas/esp32-simulado.js` y `http://localhost:8092`.

@@ -46,7 +46,7 @@ backend/public/api
 *.keystore.b64
 *.keystore.txt
 
-# Paquete para el servidor (lo genera scripts/armar-paquete-servidor.py) y APK bajados del CI
+# Archivos armados (dist/) y APK bajados del CI
 dist/
 apk/
 

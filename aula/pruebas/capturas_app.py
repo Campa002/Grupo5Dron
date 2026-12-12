@@ -3,11 +3,11 @@
 Uso: python3 aula/pruebas/capturas_app.py <apk> <carpeta de salida>
 El emulador tiene que ser una imagen sin Play Store (hace falta adb root): lo que la app manda a
 192.168.4.1:80 (y a 10.9.9.9:80, la IP "del colegio") se desvía al ESP32 simulado de la PC (10.0.2.2:8092).
-El hosting es el de la carpeta hosting/, con php en el puerto 8093 (la app se compila con -Phosting=http://10.0.2.2:8093).
+El hosting es el Worker de Cloudflare corriendo en la PC (cloudflare/pruebas/worker-local.js) en el puerto 8093
+(la app se compila con -Phosting=http://10.0.2.2:8093).
 """
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -98,11 +98,10 @@ sh('settings put system accelerometer_rotation 0; settings put system user_rotat
 sh('wm density 160')
 simulado = subprocess.Popen(['node', os.path.join(os.path.dirname(__file__), 'esp32-simulado.js'), '8092', '2500'])
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-WEB = os.path.join(SALIDA, '..', 'hosting-prueba')
-shutil.copytree(os.path.join(RAIZ, 'hosting'), WEB, dirs_exist_ok=True)
 TOKEN = 'tokendeprueba' * 3
-hosting = subprocess.Popen(['php', '-S', '0.0.0.0:8093', '-t', WEB], stderr=subprocess.DEVNULL,
-                           env={**os.environ, 'ESP32_TOKEN': TOKEN})
+hosting = subprocess.Popen(['node', os.path.join(RAIZ, 'cloudflare', 'pruebas', 'worker-local.js'), '8093'],
+                           env={**os.environ, 'HOSTING_TOKEN': TOKEN})
+time.sleep(1)
 IP_COLEGIO = '10.9.9.9'
 
 
